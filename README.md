@@ -25,7 +25,7 @@ terminal, your files, the guest disk — lives on your device.
 ## Table of contents
 
 - [Features](#features)
-- [Samples](#samples)
+- [Templates](#templates)
 - [Architecture](#architecture)
 - [Packages](#packages)
 - [Quick start](#quick-start)
@@ -65,8 +65,7 @@ terminal, your files, the guest disk — lives on your device.
 - **Live preview, two ways** — run a dev server *inside the guest* and
   see its page (fetched through the guest's loopback), or preview a
   static `index.html` project instantly from the files themselves.
-- **Samples** — Python, JavaScript, Lua, Shell, Awk, and Static Web.
-  Pick one in the bar, press Run. See [Samples](#samples).
+- **Templates** — welcome screen for Python, JavaScript, TypeScript, Node, Express, Vite (vanilla, React, Vue, Svelte), Next.js, Lua, Shell, Awk, Go, and static HTML. See [Templates](#templates).
 - **Persistence** — the guest disk (installed packages, home dir)
   survives reloads in OPFS/IndexedDB; project files are kept
   on-device; whole-machine **snapshots** can be saved to a file and
@@ -109,47 +108,60 @@ API keys. Instead:
   the guest itself never needs the network except for package
   installs.
 
-## Samples
+## Templates
 
 The [live demo](https://foisalislambd.github.io/taboot/) opens on a
-sample picker. Choosing one loads its files into `/work`. **Reset
-sample** puts that sample back. The first Run of Python, JavaScript,
-or Lua fetches a small static aarch64 binary from the same site
-(about 200 KB, 750 KB, and 300 KB) and copies it into the guest.
-Nothing in that path needs guest networking, and the binaries are
-not inside the JavaScript bundle — the page loads them only when
-you press Run.
+welcome screen: search or filter, then pick a card. The editor is a
+VS Code-style workspace (activity bar, file explorer with create /
+rename / delete, editor tabs, bottom terminal and output, status bar,
+command palette with Ctrl+Shift+P or F1). **Reset template** restores
+the open template. The activity-bar templates button opens the picker
+again.
 
-| Sample | What it does | How Run works |
+Runtimes are not in the JavaScript bundle. The first Run of a template
+fetches only what that template needs from the same site
+(`scripts/fetch-runtimes.mjs` puts the large files into the Pages
+build; they are not committed). The guest still has no network.
+
+| Template | What it does | How Run works |
 | --- | --- | --- |
-| Python | Sieve of Eratosthenes | Bundled [MicroPython](https://micropython.org/) as `python3`. Integer-only build (no floats). If the guest already has `python3` (`apk add python3` with a Wisp proxy), that interpreter is used instead. |
-| JavaScript | The same sieve | Bundled [QuickJS](https://bellard.org/quickjs/). Not Node: no `require`, npm, or HTTP server. |
-| Lua | The same sieve | Bundled Lua 5.4. |
-| Shell | Sum of squares, then primes | BusyBox `sh`, already in the Alpine image. |
-| Awk | Word counts | BusyBox `awk`, already in the image. |
-| Static Web | A small HTML page | Nothing to run. The preview pane renders the files directly. |
+| Python | Sieve of Eratosthenes | MicroPython (~200 KB) as `python3`. No floats. A real `python3` already on `PATH` wins. |
+| JavaScript | The same sieve | QuickJS (~750 KB). The Node.js template is separate. |
+| TypeScript | The same sieve, typed | Node `--experimental-strip-types`. |
+| Node.js | HTTP page | Node's `node:http`, preview shows `node-ok`. |
+| Express | HTTP page | Node plus a prebuilt Express `node_modules` (~1 MB). |
+| Vite | Dev server | Prebuilt Vite pack, static musl esbuild, preview shows `vite-ok`. |
+| Vite React / Vue / Svelte | Dev server | Same Vite pack. |
+| Next.js | App Router dev server | Prebuilt Next pack including `@next/swc-linux-arm64-musl`. |
+| Lua | Sieve | Lua 5.4 (~300 KB). |
+| Shell | Sum of squares, then primes | BusyBox ash, already in the image. |
+| Awk | Word counts | BusyBox awk. |
+| Go | Sum of squares | Official linux/arm64 Go toolchain (~67 MB), `GOTOOLCHAIN=local`, no proxy. |
+| Static Web | HTML page | Preview renders the files. Nothing to run. |
 
-Press Run on a sample and the output starts with `python-ok`,
-`js-ok`, `lua-ok`, `shell-ok`, or `awk-ok`.
+Node's musl build needs `libgcc`, which the BusyBox image does not
+include, so the page also fetches Alpine's `libgcc_s.so.1` and points
+`LD_LIBRARY_PATH` at it. Markers you can look for: `python-ok`,
+`js-ok`, `ts-ok`, `node-ok`, `express-ok`, `vite-ok`,
+`vite-react-ok`, `vite-vue-ok`, `vite-svelte-ok`, `next-ok`,
+`lua-ok`, `shell-ok`, `awk-ok`, `go-ok`.
 
-**Not in the picker**, because the GitHub Pages demo cannot run them.
-The page has no Wisp proxy (browsers cannot open the raw TCP that
-`apk` needs, and the public Wisp servers reject this origin), and
-Alpine's package mirrors do not send the CORS headers a page fetch
-would need. Shipping the toolchains themselves would add tens of
-megabytes to every visit:
+**Not in the picker.** Each of these needs a toolchain that does not
+run on this musl image at a size worth shipping, or is not a separate
+program from one we already run:
 
-- **Node.js and TypeScript** — the aarch64 musl Node tarball is about
-  60 MB, and the download host does not allow the page to fetch it.
-  TypeScript's Run plan is Node with type stripping, so it needs Node.
-- **C and C++** — the image has no compiler.
-- **Go, Rust, Java, Ruby, PHP, Perl** — compilers and interpreters
-  that are tens of megabytes, or that come only from `apk`.
+- **C and C++** — no compiler in the image. A musl C++ toolchain is
+  hundreds of megabytes; TinyCC still needs a libc archive and
+  headers we do not ship.
+- **Rust** — the rustup toolchain is on the order of 200 MB.
+- **Java** — public JREs are glibc builds and do not start on musl.
+- **Ruby, PHP, Perl** — no static musl build small enough to fetch
+  on demand was available without a from-scratch cross compile.
+- **Bash** — the image's shell is BusyBox ash. That is the Shell template.
 
-Those run plans still exist. With guest networking pointed at a Wisp
-proxy that allows this origin, the terminal can `apk add` them and
-Run will use the installed tools. `bash` is not a separate sample:
-the image's shell is BusyBox ash, which is what the Shell sample runs.
+With a Wisp proxy that allows this origin, the terminal can still
+`apk add` those packages and the existing run plans (`cc`, `rustc`,
+`ruby`, `php`, …) will use them.
 
 ## Architecture
 

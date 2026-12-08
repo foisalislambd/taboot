@@ -16,7 +16,7 @@ this repo today; planned items are honest intentions, not promises.
   so installs stay small and the image has one canonical source.
 - Workspace: file tree + Monaco, real guest shell in xterm.js, Run with
   language auto-detect and streaming output, Stop.
-- Samples: Python (MicroPython), JavaScript (QuickJS), Lua, Shell, Awk, Static Web. Node, TypeScript, C/C++, Go, Rust, Java, Ruby, PHP, and Perl stay out of the one-click list until the page can reach a package mirror.
+- Workspace is a VS Code-style editor. Templates: Python, JavaScript, TypeScript, Node, Express, Vite (vanilla/React/Vue/Svelte), Next.js, Lua, Shell, Awk, Go, static HTML. C/C++, Rust, Java, Ruby, PHP, Perl, and Bash are not one-click: see the README.
 - Preview: guest-server preview via `vm.fetch` (blob URL) and static
   preview with inlined CSS/JS.
 - Persistence: project files on-device, OPFS/IndexedDB guest data disk,

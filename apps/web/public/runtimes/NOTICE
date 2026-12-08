@@ -14,6 +14,25 @@ qjs — QuickJS 2024-01-13
   https://github.com/quickjs-ng/quickjs/blob/master/LICENSE
   (This binary is built from Fabrice Bellard's quickjs-2024-01-13 release.)
 
+node — Node.js 22.22.0, unofficial linux-arm64 musl build
+  https://unofficial-builds.nodejs.org/
+  Node.js is licensed under the MIT license. See https://github.com/nodejs/node/blob/main/LICENSE
+
+libgcc_s.so.1 — from Alpine Linux package libgcc 15.2.0-r9 (GCC runtime)
+  https://gcc.gnu.org/
+  GPL-2.0-or-later AND LGPL-2.1-or-later. This shared library is shipped
+  as a separate file so the musl Node binary can start. It is not linked
+  into Taboot's own code.
+
+go.tar.gz — Go 1.23.4 linux/arm64 toolchain
+  https://go.dev/
+  BSD-3-Clause. https://go.dev/LICENSE
+
+express.tar.gz, vite.tar.gz, next.tar.gz — npm packages installed for
+  linux/arm64/musl (Express 5.3.0, Vite 6.4.6 and its plugins, React 19,
+  Vue 3, Svelte 5, Next.js 15.5.29 including @next/swc-linux-arm64-musl).
+  Each package keeps its own license (MIT for the ones named here).
+
 lua — Lua 5.4.7
   https://www.lua.org/
   Copyright (c) 1994-2024 Lua.org, PUC-Rio. MIT License.

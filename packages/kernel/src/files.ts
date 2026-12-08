@@ -69,8 +69,9 @@ export class ProjectFiles {
       for (const entry of this.fs.readdir(dir)) {
         const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
         if (entry.type === "dir") {
-          // Runtime binaries staged for the guest are not project files.
-          if (entry.name !== ".taboot") walk(child);
+          // Staged runtimes and installed packages are not project files.
+          // Listing them would write node_modules into localStorage.
+          if (entry.name !== ".taboot" && entry.name !== "node_modules") walk(child);
         } else if (entry.type === "file") out.push(child.slice(1));
       }
     };

@@ -2,6 +2,15 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# Guest toolchains fetched by scripts/fetch-runtimes.mjs (too big for git).
+apps/web/public/runtimes/node
+apps/web/public/runtimes/libgcc_s.so.1
+apps/web/public/runtimes/go.tar.gz
+apps/web/public/runtimes/express.tar.gz
+apps/web/public/runtimes/vite.tar.gz
+apps/web/public/runtimes/next.tar.gz
+apps/web/public/runtimes/.fetch-stamp
+
 # Distro images are large binaries fetched on demand (npm run fetch-distro)
 apps/web/public/distros/*.erofs
 packages/distro-alpine/*.erofs

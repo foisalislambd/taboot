@@ -170,9 +170,14 @@ export function runPlanFor(guestPath: string): RunPlan | null {
     case "node":
       return { kind: "exec", file: "node", args: [guestPath], label: `node ${guestPath}` };
     case "typescript":
-      // The guest's Node shim is a current LTS, which strips types from .ts
-      // files natively (Node >= 22.6 with a flag, >= 23.6 by default).
-      return { kind: "exec", file: "node", args: [guestPath], label: `node ${guestPath}` };
+      // Node 22 strips types when asked. The flag is accepted by newer
+      // Node releases too, so one plan covers the bundled binary.
+      return {
+        kind: "exec",
+        file: "node",
+        args: ["--experimental-strip-types", guestPath],
+        label: `node ${guestPath}`,
+      };
     case "shell":
       return { kind: "exec", file: "sh", args: [guestPath], label: `sh ${guestPath}` };
     case "go":
