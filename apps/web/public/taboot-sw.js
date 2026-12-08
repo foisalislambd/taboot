@@ -44,13 +44,25 @@ function guestTarget(url) {
   return { port, path };
 }
 
+function rewritePreviewBody(text, contentType, port) {
+  const type = (contentType || "").toLowerCase();
+  const code = type.includes("javascript") || type.includes("ecmascript") || type.includes("css") || type.includes("json");
+  if (!code) return text;
+  const prefix = `/__guest__/${port}`;
+  // Srcdoc documents report the parent URL, so a fetch to /api or /_next
+  // would hit this app instead of the guest. Prefix every quoted root path.
+  return text
+    .replace(/(["'`])\/(?![/"'`])/g, `$1${prefix}/`)
+    .replace(/url\(\s*(["']?)\//g, `url($1${prefix}/`);
+}
+
 function guestResponse(port, path) {
   const id = crypto.randomUUID();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       channel.removeEventListener("message", onMessage);
       resolve(new Response("Guest preview timed out", { status: 504, headers: { "content-type": "text/plain" } }));
-    }, 20000);
+    }, 90000);
     const onMessage = (message) => {
       const data = message.data;
       if (!data || data.id !== id) return;
@@ -64,7 +76,13 @@ function guestResponse(port, path) {
       if (data.contentType) headers.set("content-type", data.contentType);
       headers.set("cache-control", "no-store");
       headers.set("cross-origin-resource-policy", "same-origin");
-      resolve(new Response(data.body, { status: data.status || 200, headers }));
+      let body = data.body;
+      const type = data.contentType || "";
+      if (typeof body !== "string" && body && (type.includes("javascript") || type.includes("css") || type.includes("json"))) {
+        const text = new TextDecoder().decode(body);
+        body = new TextEncoder().encode(rewritePreviewBody(text, type, port));
+      }
+      resolve(new Response(body, { status: data.status || 200, headers }));
     };
     channel.addEventListener("message", onMessage);
     channel.postMessage({ type: "taboot-guest-fetch", id, port, path });

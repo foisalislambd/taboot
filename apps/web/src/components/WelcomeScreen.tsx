@@ -1,5 +1,23 @@
 import { useMemo, useState } from "react";
 import { TEMPLATES, type ProjectTemplate, type TemplateGroup } from "@taboot/kernel";
+import { LOGOS } from "./logos";
+
+const LOGO_FOR: Record<string, string> = {
+  python: "python",
+  javascript: "javascript",
+  typescript: "typescript",
+  node: "node",
+  express: "express",
+  vite: "vite",
+  "vite-react": "react",
+  "vite-vue": "vue",
+  "vite-svelte": "svelte",
+  next: "next",
+  go: "go",
+  lua: "lua",
+  shell: "shell",
+  static: "html",
+};
 
 interface Props {
   booting: boolean;
@@ -80,7 +98,16 @@ export default function WelcomeScreen({ booting, progress, onPick, onClose }: Pr
               onClick={() => onPick(template)}
             >
               <span className={`card-mark group-${template.group}`} aria-hidden="true">
-                {template.mark}
+                {LOGOS[LOGO_FOR[template.id] ?? ""] ? (
+                  <svg viewBox="0 0 24 24" width="22" height="22">
+                    <path
+                      fill={LOGOS[LOGO_FOR[template.id]!]!.color === "#ffffff" ? "currentColor" : LOGOS[LOGO_FOR[template.id]!]!.color}
+                      d={LOGOS[LOGO_FOR[template.id]!]!.path}
+                    />
+                  </svg>
+                ) : (
+                  template.mark
+                )}
               </span>
               <span className="card-copy">
                 <strong>{template.name}</strong>

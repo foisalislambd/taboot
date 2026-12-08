@@ -91,14 +91,15 @@ async function ensureGuestPack(
   if (!/^\/tmp\/[a-z0-9][a-z0-9/_-]*$/.test(pack.dest)) throw new Error(`Refusing pack directory ${pack.dest}`);
   if (pack.link && pack.link.to !== "/work/node_modules") throw new Error("Refusing pack link");
   const marker = `${pack.dest}/.taboot-pack-ok`;
-  const ready = await session.execShell(`test -f ${marker}`);
+  const revision = pack.revision ?? "1";
+  const ready = await session.execShell(`[ "$(cat ${marker} 2>/dev/null)" = ${shellQuote(revision)} ]`);
   if (ready.exitCode !== 0) {
     const bytes = await loadAsset(pack.asset, pack.label, onStatus);
     onStatus(`Unpacking ${pack.label} in the guest (${megabytes(bytes.byteLength)})…\n`);
     const staged = `/.taboot/${pack.asset}`;
     await waitForGuestFile(session, files, staged, bytes);
     const unpack = await session.execShell(
-      `rm -rf ${pack.dest} && mkdir -p ${pack.dest} && tar -xzf /work/${staged.slice(1)} -C ${pack.dest} && touch ${marker}`,
+      `rm -rf ${pack.dest} && mkdir -p ${pack.dest} && tar -xzf /work/${staged.slice(1)} -C ${pack.dest} && printf %s ${shellQuote(revision)} > ${marker}`,
     );
     files.remove(staged.slice(1));
     if (unpack.exitCode !== 0) {
@@ -106,7 +107,10 @@ async function ensureGuestPack(
     }
   }
   if (pack.link) {
-    const link = await session.execShell(`ln -sfn ${pack.link.from} ${pack.link.to}`);
+    // A real directory (not a symlink) makes BusyBox `ln -sfn` fail with
+    // "File exists". Remove that path first; rm of a symlink does not
+    // delete the pack it points at.
+    const link = await session.execShell(`rm -rf ${pack.link.to} && ln -sfn ${pack.link.from} ${pack.link.to}`);
     if (link.exitCode !== 0) {
       throw new Error((link.stderr || link.stdout || "Could not link node_modules").trim());
     }

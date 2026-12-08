@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inlineStaticSite } from "@taboot/kernel";
 import type { ProjectFiles, ProjectTemplate, Subprocess, TabootSession } from "@taboot/kernel";
-import { commandWithGuestEnv, prepareTemplate } from "../lib/runtimes";
+import { rewritePreviewHtml } from "../lib/previewHtml";
 import { previewProxyReady } from "../lib/previewProxy";
+import { commandWithGuestEnv, prepareTemplate } from "../lib/runtimes";
 
 interface Props {
   session: TabootSession;
@@ -11,6 +12,7 @@ interface Props {
   template: ProjectTemplate | null;
   /** Incremented by Run to start the guest server. */
   launchId: number;
+  onStatus?: (line: string) => void;
 }
 
 type Status = "idle" | "starting" | "serving" | "error";
@@ -25,13 +27,18 @@ type Status = "idle" | "starting" | "serving" | "error";
  * - Static: projects with an index.html and no server are rendered from
  *   the files themselves (local CSS/JS inlined) — instant and offline.
  */
-export default function PreviewPane({ session, files, filesVersion, template, launchId }: Props) {
+export default function PreviewPane({ session, files, filesVersion, template, launchId, onStatus }: Props) {
   const server = template?.server ?? null;
   const hasIndex = files.listFiles().includes("index.html");
   const mode = server ? "guest" : hasIndex ? "static" : "none";
 
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string>("");
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
+  useEffect(() => {
+    onStatusRef.current?.(message);
+  }, [message]);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [srcDoc, setSrcDoc] = useState<string | null>(null);
@@ -125,7 +132,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
           // iframe at it. The proxy worker being installed is not enough.
           const response = await session.fetchGuest(server.port, "/");
           if (gen !== startGenRef.current) return;
-          const html = await response.text();
+          const html = rewritePreviewHtml(await response.text(), server.port, Date.now());
           if (gen !== startGenRef.current) return;
           // srcdoc stays on this origin, so the preview's scripts are
           // same-origin fetches the service worker can hand to the guest.
@@ -191,6 +198,28 @@ export default function PreviewPane({ session, files, filesVersion, template, la
     if (!launchId || mode !== "guest") return;
     void startRef.current();
   }, [launchId, mode]);
+
+  // Websocket HMR cannot cross into the guest. After the server is up,
+  // an edit refetches the page so the preview shows the saved file.
+  const reloadTimer = useRef<number | undefined>(undefined);
+  const servedVersion = useRef<number | null>(null);
+  useEffect(() => {
+    if (mode !== "guest" || status !== "serving" || !server) return;
+    if (servedVersion.current === null) {
+      servedVersion.current = filesVersion;
+      return;
+    }
+    if (servedVersion.current === filesVersion) return;
+    servedVersion.current = filesVersion;
+    window.clearTimeout(reloadTimer.current);
+    reloadTimer.current = window.setTimeout(() => {
+      void session
+        .fetchGuest(server.port, "/")
+        .then(async (response) => setSrcDoc(rewritePreviewHtml(await response.text(), server.port, Date.now())))
+        .catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(reloadTimer.current);
+  }, [filesVersion, mode, status, server, session]);
 
   if (mode === "none") {
     return (

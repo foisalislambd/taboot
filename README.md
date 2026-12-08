@@ -114,7 +114,9 @@ The [live demo](https://foisalislambd.github.io/taboot/) opens on a
 welcome screen: search or filter, then pick a card. The editor is a
 VS Code-style workspace (activity bar, file explorer with create /
 rename / delete, editor tabs, bottom terminal and output, status bar,
-command palette with Ctrl+Shift+P or F1). **Reset template** restores
+command palette with Ctrl+Shift+P or F1, quick open with Ctrl+P,
+Ctrl+B for the sidebar, Ctrl+` for the terminal, Ctrl+S to mark the
+file saved). **Reset template** restores
 the open template. The activity-bar templates button opens the picker
 again.
 
@@ -129,10 +131,10 @@ build; they are not committed). The guest still has no network.
 | JavaScript | The same sieve | QuickJS (~750 KB). The Node.js template is separate. |
 | TypeScript | The same sieve, typed | Node `--experimental-strip-types`. |
 | Node.js | HTTP page | Node's `node:http`, preview shows `node-ok`. |
-| Express | HTTP page | Node plus a prebuilt Express `node_modules` (~1 MB). |
-| Vite | Dev server | Prebuilt Vite pack, static musl esbuild, preview shows `vite-ok`. |
-| Vite React / Vue / Svelte | Dev server | Same Vite pack. |
-| Next.js | App Router dev server | Prebuilt Next pack including `@next/swc-linux-arm64-musl`. |
+| Express | Official express-generator app | Node plus a prebuilt Express 4 pack. The preview is the Express welcome page, and **Ask the API** returns `express-ok`. |
+| Vite | Official Vite vanilla starter | Prebuilt Vite 8 pack (rolldown musl build). The counter runs in the preview. Saving a file reloads the page. |
+| Vite React / Vue / Svelte | Official `create-vite` starters | Same Vite pack (React, Vue, and Svelte). Each counter increments. |
+| Next.js | Official `create-next-app` (App Router, TypeScript, Tailwind) | Prebuilt Next pack including `@next/swc-linux-arm64-musl` and Tailwind. **Ask the API** calls `/api/hello`. |
 | Lua | Sieve | Lua 5.4 (~300 KB). |
 | Shell | Sum of squares, then primes | BusyBox ash, already in the image. |
 | Awk | Word counts | BusyBox awk. |
@@ -141,10 +143,28 @@ build; they are not committed). The guest still has no network.
 
 Node's musl build needs `libgcc`, which the BusyBox image does not
 include, so the page also fetches Alpine's `libgcc_s.so.1` and points
-`LD_LIBRARY_PATH` at it. Markers you can look for: `python-ok`,
-`js-ok`, `ts-ok`, `node-ok`, `express-ok`, `vite-ok`,
-`vite-react-ok`, `vite-vue-ok`, `vite-svelte-ok`, `next-ok`,
-`lua-ok`, `shell-ok`, `awk-ok`, `go-ok`.
+`LD_LIBRARY_PATH` at it. The framework templates are the official
+starter projects (`create-vite@latest`, `create-next-app` with the App
+Router, TypeScript, and Tailwind, and `express-generator` with EJS),
+with `node_modules` supplied by the prebuilt packs. Websocket HMR
+cannot reach the guest, so Vite runs with `hmr: false` and the preview
+reloads after you edit a file. `next/font/google` is omitted because
+the guest has no network; image optimization is off so the logo does
+not need `sharp`.
+
+**Import.** The title bar imports a public GitHub repo (or
+`owner/repo`, or a `/tree/branch/folder` URL) through `api.github.com`,
+which allows browser CORS. A token for a private repo stays in that
+form's memory and is sent only to `api.github.com`. Limits: 200 files,
+200 KB per file, about 1.5 MB total. `node_modules`, `.git`, `dist`,
+and `.next` are skipped. The same limits apply to dropped files, a
+folder, or a zip. **Export** downloads the project as a zip. The
+runtime is guessed from `package.json` and the file names, then Run
+uses that template's prebuilt pack.
+
+Markers you can look for: `python-ok`, `js-ok`, `ts-ok`, `node-ok`,
+`express-ok`, `next-ok`, `lua-ok`, `shell-ok`, `awk-ok`, `go-ok`. The
+Vite starters show their own **Count is** button instead of a marker.
 
 **Not in the picker.** Each of these needs a toolchain that does not
 run on this musl image at a size worth shipping, or is not a separate

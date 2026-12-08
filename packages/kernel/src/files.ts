@@ -7,8 +7,12 @@ import type { MemoryFsChange } from "unkernel";
  * write the same files: editor writes go through this class, and guest
  * writes arrive via {@link ProjectFiles.onGuestChange}.
  */
+const BINARY_PREFIX = "@@b64:";
+
 export class ProjectFiles {
   readonly fs: MemoryFs;
+  /** Paths stored as bytes (images). Persisted with an @@b64: prefix. */
+  private binary = new Set<string>();
 
   constructor(tree?: Record<string, string>) {
     this.fs = new MemoryFs();
@@ -21,14 +25,30 @@ export class ProjectFiles {
     // would leave stale (empty) directories behind, and a directory that
     // the new tree wants as a file would make writeFile throw EISDIR.
     for (const entry of this.fs.readdir("/")) {
+      // The guest links node_modules at the project root. Removing it here
+      // can follow the link and delete the unpacked runtime pack.
+      if (entry.name === "node_modules" || entry.name === ".taboot") continue;
       this.fs.rm(`/${entry.name}`, { force: true, recursive: true });
     }
-    for (const [path, content] of Object.entries(tree)) this.writeText(path, content);
+    this.binary.clear();
+    for (const [path, content] of Object.entries(tree)) {
+      if (content.startsWith(BINARY_PREFIX)) this.writeBytes(path, base64ToBytes(content.slice(BINARY_PREFIX.length)));
+      else this.writeText(path, content);
+    }
+  }
+
+  /** Create or replace a binary file. Paths are project-relative. */
+  writeBytes(path: string, bytes: Uint8Array): void {
+    const guest = normalizeProjectPath(path);
+    this.fs.writeFile(guest, bytes);
+    this.binary.add(guest.slice(1));
   }
 
   /** Create or replace a text file. Paths are project-relative (`main.py`). */
   writeText(path: string, content: string): void {
-    this.fs.writeFile(normalizeProjectPath(path), content);
+    const guest = normalizeProjectPath(path);
+    this.fs.writeFile(guest, content);
+    this.binary.delete(guest.slice(1));
   }
 
   /** Read a text file, or undefined when it does not exist. */
@@ -55,7 +75,12 @@ export class ProjectFiles {
 
   /** Delete a file or directory (recursively; no error when missing). */
   remove(path: string): void {
-    this.fs.rm(normalizeProjectPath(path), { force: true, recursive: true });
+    const guest = normalizeProjectPath(path);
+    this.fs.rm(guest, { force: true, recursive: true });
+    const rel = guest.slice(1);
+    for (const item of this.binary) {
+      if (item === rel || item.startsWith(rel + "/")) this.binary.delete(item);
+    }
   }
 
   /**
@@ -83,8 +108,13 @@ export class ProjectFiles {
   toTree(): Record<string, string> {
     const tree: Record<string, string> = {};
     for (const path of this.listFiles()) {
-      const text = this.readText(path);
-      if (text !== undefined) tree[path] = text;
+      if (this.binary.has(path)) {
+        const bytes = this.fs.readFile(normalizeProjectPath(path));
+        tree[path] = BINARY_PREFIX + bytesToBase64(bytes);
+      } else {
+        const text = this.readText(path);
+        if (text !== undefined) tree[path] = text;
+      }
     }
     return tree;
   }
@@ -114,6 +144,22 @@ export function coerceProjectTree(value: unknown): Record<string, string> {
     tree[key] = content;
   }
   return tree;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
 }
 
 /** Validate and normalize a project-relative path to its guest form (`/main.py`). Throws on empty paths and `..` escapes. */

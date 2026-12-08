@@ -41,9 +41,21 @@ upstream URLs.
 - QuickJS (qjs) — https://bellard.org/quickjs/
 - Lua (lua) — https://www.lua.org/
 - Node.js 22 musl, the Go toolchain, Alpine `libgcc`, and prebuilt npm
-  packs (Express, Vite, Next.js) are downloaded by
-  `scripts/fetch-runtimes.mjs` into the Pages build. They are not
-  committed. Licences are listed in `apps/web/public/runtimes/NOTICE`.
+  packs (Express 4, Vite 8 with React, Vue, and Svelte, Next.js 15 with
+  Tailwind 4) are downloaded by `scripts/fetch-runtimes.mjs` into the
+  Pages build. They are not committed. Licences are listed in
+  `apps/web/public/runtimes/NOTICE`.
+
+## Starter projects and icons
+
+The web templates ship the official starter trees (without
+`node_modules`): Vite from `create-vite`, Next.js from `create-next-app`
+(App Router, TypeScript, Tailwind), and Express from `express-generator`.
+Those projects keep their own licences (MIT). Template-card logos are
+paths from [Simple Icons](https://github.com/simple-icons/simple-icons)
+(CC0-1.0). Workbench icons are the Codicon font shipped with Monaco
+Editor (MIT). File-type marks in the explorer are original colored
+glyphs, not the Seti font.
 
 ## Other dependencies
 
