@@ -42,6 +42,17 @@ export class ProjectFiles {
     }
   }
 
+  /** True when a file OR directory exists at the path (directories —
+   * including empty ones — are invisible to {@link readText} and
+   * {@link listFiles}, which only see files). */
+  exists(path: string): boolean {
+    try {
+      return this.fs.exists(normalizeProjectPath(path));
+    } catch {
+      return false;
+    }
+  }
+
   /** Delete a file or directory (recursively; no error when missing). */
   remove(path: string): void {
     this.fs.rm(normalizeProjectPath(path), { force: true, recursive: true });

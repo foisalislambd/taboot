@@ -83,6 +83,9 @@ describe("runPlanFor", () => {
 describe("planForShebang", () => {
   it("maps known interpreters, including via env", () => {
     expect(planForShebang("#!/usr/bin/env python3", "/work/tool")).toMatchObject({ file: "python3" });
+    // env assignments precede the program: `env FOO=bar python3`.
+    expect(planForShebang("#!/usr/bin/env FOO=bar python3", "/work/tool")).toMatchObject({ file: "python3" });
+    expect(planForShebang("#!/usr/bin/env -S FOO=bar node", "/work/tool")).toMatchObject({ file: "node" });
     expect(planForShebang("#!/bin/bash", "/work/tool")).toMatchObject({ file: "bash" });
     expect(planForShebang("#!/usr/bin/env -S node --experimental-strip-types", "/work/tool")).toMatchObject({
       file: "node",

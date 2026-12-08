@@ -97,9 +97,12 @@ export function planForShebang(firstLine: string, guestPath: string): RunPlan | 
   if (tokens.length === 0) return null;
   let interp = (tokens[0] ?? "").split("/").pop() ?? "";
   if (interp === "env") {
-    // `#!/usr/bin/env python3` (possibly `env -S python3 -u`): the
-    // interpreter is the first token that is not an env option.
-    const rest = tokens.slice(1).filter((t) => !t.startsWith("-"));
+    // `#!/usr/bin/env python3` (possibly `env -S python3 -u`, or
+    // `env FOO=bar python3`): the interpreter is the first token that
+    // is neither an env option nor a VAR=value assignment.
+    const rest = tokens
+      .slice(1)
+      .filter((t) => !t.startsWith("-") && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(t));
     interp = (rest[0] ?? "").split("/").pop() ?? "";
   }
   switch (interp) {

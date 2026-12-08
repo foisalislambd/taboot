@@ -281,7 +281,15 @@ async function main(): Promise<void> {
           }
         }
       } catch (error) {
-        console.error("taboot: request failed:", error);
+        // A client that hangs up mid-download (routine for the 4 MB
+        // distro image: tab closed, reload, range retry) is not a
+        // server failure — log it as one line, not a stack trace.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ERR_STREAM_PREMATURE_CLOSE" || code === "ECONNRESET" || code === "EPIPE") {
+          console.log(`taboot: client disconnected during ${req.url ?? "request"}`);
+        } else {
+          console.error("taboot: request failed:", error);
+        }
         if (!res.headersSent) sendText(res, 500, "Internal server error");
         else res.destroy();
       }

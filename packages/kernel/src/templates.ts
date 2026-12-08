@@ -50,7 +50,7 @@ def main() -> None:
     for i in range(1, 6):
         print(f"  {i} -> {i * i}")
     print()
-    print("Try asking the AI panel to change this program, or write your own.")
+    print("Edit this program, or let your own AI change it — Taboot ships agent tools, not a built-in AI.")
 
 
 if __name__ == "__main__":
