@@ -51,3 +51,7 @@ Any MCP client (JSON config):
 ```sh
 npm test -w @taboot/mcp   # builds, boots a guest, and runs a real MCP handshake + tools/call check
 ```
+
+## License
+
+MIT.

@@ -9,9 +9,11 @@
  * packages, installs the tarballs into a CLEAN global prefix, and
  * actually runs every bin from a different working directory:
  *
- *   taboot       starts, serves / (200 + isolation headers), serves
- *                /distros/alpine.erofs (200, >1 MB — the round-3
- *                regression), answers a Range request (206)
+ *   taboot       starts, serves / (200 + isolation headers); the CLI
+ *                tarball must NOT bundle the distro image (slimming),
+ *                and the server must still serve
+ *                /distros/alpine.erofs (206, >1 MB — the round-3
+ *                regression) when given the image via --distro
  *   taboot-wisp  starts, /healthz answers ok
  *   taboot-mcp   answers MCP initialize + tools/list (9 tools) over
  *                stdio against a really booted guest
@@ -75,9 +77,21 @@ try {
   await run("npm", ["install", "-g", "--prefix", prefix, "--loglevel=error", ...tarballs], { cwd: work });
   const bin = (name) => path.join(prefix, "bin", name);
 
+  // 2b. The slimmed CLI tarball must not bundle the distro image.
+  const cliTarball = tarballs.find((t) => t.includes("taboot-cli"));
+  const { stdout: cliContents } = await run("tar", ["-tzf", cliTarball]);
+  check("CLI tarball ships no bundled distro image", !cliContents.includes("app/distros/alpine.erofs"));
+
   // 3. taboot (CLI): run from a DIFFERENT cwd (/) — the bundled app
-  //    must resolve relative to the package, never the cwd.
-  const cli = spawn(bin("taboot"), ["--port", String(CLI_PORT)], { cwd: "/", stdio: ["ignore", "pipe", "pipe"] });
+  //    must resolve relative to the package, never the cwd. The image
+  //    comes from the just-installed @taboot/distro-alpine package
+  //    via --distro (the server's download path is covered by the
+  //    CLI's own server tests with a local mirror).
+  const installedImage = path.join(prefix, "lib", "node_modules", "@taboot", "distro-alpine", "alpine.erofs");
+  const cli = spawn(bin("taboot"), ["--port", String(CLI_PORT), "--distro", installedImage], {
+    cwd: "/",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   children.push(cli);
   let cliLog = "";
   cli.stdout.on("data", (d) => (cliLog += d));
@@ -101,7 +115,7 @@ try {
   check("taboot serves /distros/alpine.erofs (the round-3 regression)", distro.status === 206);
   const range = distro.headers.get("content-range") ?? "";
   const total = Number(range.split("/").pop());
-  check(`bundled distro image is a real image (${total} bytes)`, Number.isFinite(total) && total > 1_000_000);
+  check(`served distro image is a real image (${total} bytes)`, Number.isFinite(total) && total > 1_000_000);
   await distro.arrayBuffer();
   cli.kill("SIGTERM");
 

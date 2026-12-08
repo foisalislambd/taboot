@@ -21,30 +21,58 @@ Taboot is a static web app, but not every static server will do:
 `taboot` serves the built web app (bundled into this package) with
 those headers, immutable caching for fingerprinted assets, `no-cache`
 for the HTML entry, correct MIME types (including
-`application/wasm`), and an SPA fallback to `index.html`.
+`application/wasm`), ETag/conditional-request support, and an SPA
+fallback to `index.html`.
+
+## Where the guest image comes from
+
+The package deliberately ships **no distro image** (it was ~4 MB of
+every install, identical for everyone). When the app asks for
+`/distros/alpine.erofs`, the server provides it, in this order:
+
+1. **`--distro <path>`** (or `TABOOT_DISTRO_PATH`) — a local image,
+   for fully offline use. Validated at startup.
+2. **The download cache** — `~/.cache/taboot/distros/` by default
+   (`TABOOT_DISTRO_CACHE_DIR` overrides; `XDG_CACHE_HOME` is
+   honoured). A previously downloaded image is served as is.
+3. **A one-time download** — from the `distros-v1` GitHub Release
+   assets (or `TABOOT_DISTRO_URL`'s base, for mirrors), falling back
+   to the npm CDN copy (`@taboot/distro-alpine`). Downloads are
+   size-verified, cached atomically, and shared between concurrent
+   requests; failures answer 502 with the reason and the offline
+   hint, and are never cached.
+
+The same applies to `debian.erofs` (release assets only — at ~78 MB
+it has no npm CDN copy), except `--distro` always names the Alpine
+image. If the served root itself contains `distros/*.erofs` files
+(e.g. your own `--root` build), those are served directly and the
+machinery above never engages.
 
 ## Options
 
 ```
-taboot [--port 4173] [--host 127.0.0.1] [--root <dir>]
+taboot [--port 4173] [--host 127.0.0.1] [--root <dir>] [--distro <path>]
 ```
 
-`--root` serves a different build of the app (e.g. your own
-`apps/web/dist`). The guest distro image is loaded by the app from its
-configured source (same-origin `/distros/`, GitHub Releases, or the
-npm CDN — see the repo's `docs/HOSTING.md`); if you self-host the image
-under the served root's `distros/` directory it is served with Range
-support by this server too.
+| Setting | Default | Meaning |
+|---|---|---|
+| `--port <n>` | `4173` | Listen port |
+| `--host <addr>` | `127.0.0.1` | Listen address |
+| `--root <dir>` | bundled app | Serve a different build of the app (e.g. your own `apps/web/dist`) |
+| `--distro <path>` / `TABOOT_DISTRO_PATH` | — | Local guest image (offline) |
+| `TABOOT_DISTRO_URL` | distros-v1 release base | Base URL images download from |
+| `TABOOT_DISTRO_CACHE_DIR` | `~/.cache/taboot/distros` | Download cache location |
 
-One packaging guarantee: the bundled app is always bootable. The
-bundle step (`scripts/bundle-web-app.mjs`) ships the distro image
-inside the package whenever the web build would load it same-origin
-(from the web build itself, or copied in from
-`packages/distro-alpine/`), and omits it only when the web build was
-made with an absolute distro URL baked in (`VITE_DISTRO_URL`, as the
-release and Pages builds are). If neither an image nor a baked URL is
-available, the bundle — and therefore any pack or publish — fails
-loudly instead of shipping an app that cannot boot. (The 0.1.0
-tarball, packed by hand from a clean checkout, shipped with neither
-and its app 404'd the image; the guarantee and its regression tests
-exist so that cannot happen again.)
+## Packaging note
+
+The bundle is deterministic: `scripts/bundle-web-app.mjs` copies the
+built web app and strips `distros/` entirely, so the tarball is the
+same no matter who packs it. (0.1.0's hand-packed tarball silently
+shipped a bundle whose image depended on the packer's tree and whose
+app could not boot; 0.1.1 bundled the image to fix that; the current
+design removes it from the tarball and lets the server fetch it
+instead — smaller installs, one canonical image source.)
+
+## License
+
+MIT.

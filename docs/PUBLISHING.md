@@ -60,10 +60,13 @@ version.
 | `@taboot/web` | — (private; it is the deployed site) | — |
 
 Two release-time details: the CLI's tarball contains the built web app
-(`packages/cli/app/`, copied from `apps/web/dist` by its build), and
-the distro package's tarball contains `alpine.erofs`, fetched into
-`packages/distro-alpine/` by `scripts/fetch-distro.mjs` in the pack
-step — the image is never in git.
+(`packages/cli/app/`, copied from `apps/web/dist` by its build) but
+**not** the distro image — the `taboot` server downloads it once into
+its cache (or takes `--distro`), so the tarball stays small and the
+image has one canonical source. The distro package's tarball does
+contain `alpine.erofs`, fetched into `packages/distro-alpine/` by
+`scripts/fetch-distro.mjs` in the pack step — the image is never in
+git.
 
 GitHub Packages requires the package scope to match the repository
 owner, so the GitHub Packages copies are published from temporary
@@ -77,8 +80,10 @@ scope follows automatically. Bin entries are kept on both registries:
 stays `@taboot` regardless.
 
 Facts checked 2026-12-08: the unscoped npm name `taboot` is **taken**
-(an unrelated Phish.net wrapper), and `@taboot/kernel` returned 404
-(unregistered) — hence the `@taboot` scope everywhere on npm.
+(an unrelated Phish.net wrapper) — hence the `@taboot` scope
+everywhere on npm. All five `@taboot/*` packages exist on npm:
+0.1.0 was published manually (see the staged-publishing note above),
+0.1.1 via this workflow's Trusted Publishing.
 
 ## One-time setup only the owner can do
 
@@ -97,16 +102,26 @@ automated publish, William must:
    - Workflow filename: `release.yml`
    - Environment: *(leave empty)*
 
-   For a package that does not exist yet, npm offers the same flow from
-   the scope's "add package / trusted publisher" screens; if the exact
-   package cannot be pre-registered, do the **first** publish of each
-   package manually from a logged-in machine
-   (`npm publish --access public` in each package after
-   `npm run build`; for `@taboot/distro-alpine`, first run
-   `node scripts/fetch-distro.mjs --dir packages/distro-alpine`), then add the Trusted
-   Publisher — every release after that is fully automated.
+   A package must **exist** before a Trusted Publisher can be
+   attached to it — npm offers no pre-registration for unpublished
+   packages. So the **first** publish of each package is manual, from
+   a logged-in machine (`npm publish --access public` in each package
+   after `npm run build`; for `@taboot/distro-alpine`, first run
+   `node scripts/fetch-distro.mjs --dir packages/distro-alpine`);
+   then add the Trusted Publisher — every release after that is fully
+   automated. (This is exactly how 0.1.0 shipped: npm's token policy
+   blocks first publishes by automation tokens, so the maintainer
+   published the tarballs by hand, added Trusted Publishers, and
+   0.1.1 became the first fully automated release.)
    There is **no `NPM_TOKEN`** anywhere: the workflow uses OIDC
    (`id-token: write` in its permissions).
+
+   One operational quirk, observed on the 0.1.1 release: an OIDC
+   publish can sit in npm's **staged** state for several minutes
+   (longer for the multi-MB tarballs). While staged, `npm view`
+   404s and a re-run that tries to publish over it gets a 409 — wait
+   for the staged publish to be promoted, then re-run; the workflow
+   converges.
 3. **GitHub Packages needs no setup.** The workflow's built-in
    `GITHUB_TOKEN` with `packages: write` does it.
 4. **GitHub organization note:** the GitHub *user* name `taboot` is

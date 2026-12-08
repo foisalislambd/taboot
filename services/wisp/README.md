@@ -41,3 +41,16 @@ enforced by `@taboot/kernel`.
 npm run build -w @taboot/wisp
 WISP_UPSTREAM_CMD="wisp-server --host 127.0.0.1 --port 6001" npm run start -w @taboot/wisp
 ```
+
+## Configuration (environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` / `HOST` | `8080` / `127.0.0.1` | Where `/healthz` and `/config` are served |
+| `WISP_UPSTREAM_CMD` | — | The upstream Wisp server command to spawn and supervise (backoff restarts, signal forwarding) |
+| `WISP_UPSTREAM_PORT` | — | Upstream's listen port; `/healthz` TCP-probes it for real liveness |
+| `TABOOT_ALLOWLIST_PATH` | bundled `allowlist.json` | Override the allowlist file (an empty/blank allowlist is a startup error, never a silent allow-all) |
+
+## License
+
+MIT.

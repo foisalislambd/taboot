@@ -36,8 +36,10 @@ npm test
 npm run build
 ```
 
-CI (`.github/workflows/ci.yml`) runs these three commands plus the
-release-logic tests (`node --test scripts/check-release.test.mjs`).
+CI (`.github/workflows/ci.yml`) runs these three commands (the root
+`npm test` already includes the script tests) plus the bin
+install-and-run smoke (`npm run test:bin`), which packs every
+package, installs the tarballs into a clean prefix and runs each bin.
 
 ## Layout
 

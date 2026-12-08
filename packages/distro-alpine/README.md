@@ -5,7 +5,7 @@ published as an npm **asset package** so the web app can load it from an
 npm CDN:
 
 ```
-https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.0/alpine.erofs
+https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.1/alpine.erofs
 ```
 
 (Point the app at it with `VITE_DISTRO_URL` — see the repo's
