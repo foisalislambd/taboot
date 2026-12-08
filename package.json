@@ -17,9 +17,10 @@
     "dev": "npm run dev -w @taboot/web",
     "build": "npm run build -w @taboot/kernel && npm run build -w @taboot/web && npm run build -w @taboot/wisp && npm run build -w @taboot/cli && npm run build -w @taboot/mcp",
     "typecheck": "npm run build -w @taboot/kernel && npm run typecheck -w @taboot/kernel && npm run typecheck -w @taboot/web && npm run typecheck -w @taboot/wisp && npm run typecheck -w @taboot/cli && npm run typecheck -w @taboot/mcp",
-    "test": "npm run test -w @taboot/kernel && npm run test -w @taboot/cli && npm run test -w @taboot/wisp && npm run test -w @taboot/mcp && node --test scripts/check-release.test.mjs && node --test scripts/bundle-web-app.test.mjs && node --test scripts/github-api-path.test.mjs && node --test scripts/package-metadata.test.mjs",
+    "test": "npm run test -w @taboot/kernel && npm run test -w @taboot/cli && npm run test -w @taboot/wisp && npm run test -w @taboot/mcp && node --test scripts/check-release.test.mjs && node --test scripts/bundle-web-app.test.mjs && node --test scripts/github-api-path.test.mjs && node --test scripts/package-metadata.test.mjs && node --experimental-strip-types --test scripts/distro-source.test.mjs",
     "test:bin": "node scripts/bin-smoke.mjs",
     "test:e2e": "playwright test",
+    "test:e2e:pages": "playwright test -c playwright.pages.config.ts",
     "fetch-distro": "node scripts/fetch-distro.mjs",
     "smoke": "node scripts/smoke-node.mjs"
   },

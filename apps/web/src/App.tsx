@@ -32,9 +32,11 @@ import QuickOpen from "./components/QuickOpen";
 import SettingsPanel from "./components/SettingsPanel";
 import TerminalPane from "./components/TerminalPane";
 import WelcomeScreen from "./components/WelcomeScreen";
-import { defaultWispUrl, distroUrl } from "./config";
+import { defaultWispUrl } from "./config";
+import { explainKernelDistroError } from "./lib/distroSource";
 import { importGithub } from "./lib/githubImport";
 import { ingestFileList, ingestZip } from "./lib/ingest";
+import { resolveDistroUrl } from "./lib/loadDistro";
 import { bindPreviewSession } from "./lib/previewProxy";
 import { applyGuestEnv, prepareTemplate } from "./lib/runtimes";
 import { loadJSON, loadSettings, saveJSON, type TabootSettings } from "./lib/storage";
@@ -149,6 +151,7 @@ export default function App() {
   const boot = useCallback(
     async (nextSettings: TabootSettings, restore?: Uint8Array) => {
       const gen = ++bootGenRef.current;
+      let imageUrl = "";
       try {
         setPhase("booting");
         setError(null);
@@ -165,8 +168,9 @@ export default function App() {
         if (gen !== bootGenRef.current) return;
 
         const wispUrl = nextSettings.wispUrl.trim() || defaultWispUrl();
+        imageUrl = await resolveDistroUrl(nextSettings.distro);
         const booted = await TabootSession.boot({
-          distro: distroUrl(nextSettings.distro),
+          distro: imageUrl,
           memoryMiB: nextSettings.memoryMiB > 0 ? nextSettings.memoryMiB : undefined,
           persistentDisk: nextSettings.persistentDisk,
           network:
@@ -189,7 +193,8 @@ export default function App() {
         setPhase("ready");
       } catch (bootError) {
         if (gen !== bootGenRef.current) return;
-        setError(bootError instanceof Error ? bootError.message : String(bootError));
+        const raw = bootError instanceof Error ? bootError.message : String(bootError);
+        setError(explainKernelDistroError(raw, imageUrl));
         setPhase(restore ? "ready" : "error");
         if (restore) {
           console.warn("Snapshot restore failed, booting fresh:", bootError);

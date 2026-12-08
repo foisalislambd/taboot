@@ -99,6 +99,7 @@ label.check input { width: auto; }
 .boot-error {
   text-align: left; background: var(--panel-2); border: 1px solid var(--border);
   border-radius: 0.5rem; padding: 0.8rem; overflow: auto; font-size: 0.8rem;
+  white-space: pre-wrap;
 }
 
 /* ---------- workbench ---------- */

@@ -11,6 +11,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
+  // pages-boot.spec.ts targets the /taboot/ Pages layout and its own server.
+  testIgnore: "**/pages-boot.spec.ts",
   timeout: 180_000,
   expect: { timeout: 30_000 },
   fullyParallel: false,

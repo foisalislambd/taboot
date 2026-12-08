@@ -1,9 +1,11 @@
 name: Distro images
 
 # Publishes the guest distro images as assets of the `distros-v1`
-# GitHub Release. The hosted site (pages.yml) points VITE_DISTRO_URL /
-# VITE_DEBIAN_URL at these assets, and the `taboot` CLI downloads from
-# the same URLs — without them the site cannot boot its guest.
+# GitHub Release. The `taboot` CLI (Node, no browser CORS) downloads
+# from these URLs. The GitHub Pages site does not: a page on
+# *.github.io cannot fetch them (the redirect sends no
+# Access-Control-Allow-Origin). pages.yml copies the images into the
+# Pages artifact instead.
 #
 # Manual dispatch only: the images change when upstream publishes new
 # ones, not when Taboot's code changes. The release is a prerelease

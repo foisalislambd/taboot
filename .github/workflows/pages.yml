@@ -1,12 +1,15 @@
 name: Deploy to GitHub Pages
 
-# GitHub Pages is Taboot's primary launch path: free for public repos,
-# and the distro images + kernel wasm are served from GitHub Releases /
-# the Pages artifact itself (see docs/HOSTING.md).
+# GitHub Pages is Taboot's primary launch path: free for public repos.
+# The kernel wasm is bundled into the app. The guest images are copied
+# into the same artifact (same origin as the page) — Release asset URLs
+# redirect without Access-Control-Allow-Origin, so a browser on
+# *.github.io cannot fetch them. See docs/HOSTING.md.
 #
 # Pages cannot set COOP/COEP headers, so this build sets VITE_COI=1:
-# the app registers public/coi-serviceworker.js, which re-serves the
-# page with the isolation headers after one reload.
+# the app registers public/taboot-sw.js?coi=1, which re-serves the
+# document with the isolation headers after one reload. Subresource
+# Range responses (the distro image) are left alone.
 
 "on":
   push:
@@ -31,9 +34,6 @@ jobs:
     env:
       VITE_BASE: /taboot/
       VITE_COI: "1"
-      # Distro images live as GitHub Release assets, never in git.
-      VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
-      VITE_DEBIAN_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/debian.erofs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -41,9 +41,33 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # No separate kernel build: the web build consumes @taboot/kernel
-      # from its TypeScript sources (vite alias), not from dist/.
+      # Alpine ~4 MB and Debian ~74 MB. Both are under the 1 GB Pages
+      # site limit (the toolchain assets fetched by the web build are
+      # the rest of the artifact). Debian has no npm CDN copy, so the
+      # only browser-reachable place for it is this site.
+      - name: Fetch distro images into the Pages artifact
+        run: node scripts/fetch-distro.mjs --debian --dir apps/web/public/distros
+      # The web build also fetches same-origin runtimes (node, go,
+      # libgcc, framework packs) before vite runs. No separate kernel
+      # build: vite consumes @taboot/kernel from its TypeScript sources.
       - run: npm run build -w @taboot/web
+      - name: Check the artifact
+        run: |
+          test -s apps/web/dist/distros/alpine.erofs
+          test -s apps/web/dist/distros/debian.erofs
+          test -s apps/web/dist/runtimes/libgcc_s.so.1
+          test -s apps/web/dist/runtimes/node
+          if grep -R -l "releases/download/distros-v1" apps/web/dist/assets/*.js; then
+            echo "Pages bundle still points at a GitHub Release distro URL"
+            exit 1
+          fi
+          bytes=$(du -sb apps/web/dist | cut -f1)
+          echo "Pages artifact ${bytes} bytes"
+          # Published GitHub Pages sites must stay under 1 GB.
+          if [ "$bytes" -gt 943718400 ]; then
+            echo "Pages artifact exceeds 900 MiB, too close to the 1 GB site limit."
+            exit 1
+          fi
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

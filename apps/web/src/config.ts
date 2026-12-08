@@ -1,25 +1,27 @@
 /**
  * Runtime configuration from Vite environment variables.
  *
- * VITE_DISTRO_URL / VITE_DEBIAN_URL: where the guest images live. A
- * relative path (self-hosted under /distros/) or a full URL — e.g. a
- * GitHub Release asset:
- *   https://github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs
- * The host must serve the file with CORS and HTTP Range support (GitHub
- * Release assets and Cloudflare both do); the SDK reads it lazily.
+ * The guest image is resolved at boot by `resolveDistroUrl`: same-origin
+ * `distros/<name>.erofs` first (what GitHub Pages deploys), then
+ * `VITE_DISTRO_URL` / `VITE_DEBIAN_URL` when that URL is actually
+ * fetchable from a browser. GitHub Release asset URLs are not — they
+ * redirect without Access-Control-Allow-Origin. See `lib/distroSource.ts`.
  */
 
-export type DistroId = "alpine" | "debian";
+import { distroCandidates, type DistroId } from "./lib/distroSource";
+
+export type { DistroId };
 
 // Normalized to always end with "/", and empty-string env vars count
 // as unset (a `??` fallback would happily boot from an empty URL).
 const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
 
+/** The same-origin image path. Boot uses `resolveDistroUrl`, which can fall past this. */
 export function distroUrl(distro: DistroId): string {
-  if (distro === "debian") {
-    return import.meta.env.VITE_DEBIAN_URL || `${base}distros/debian.erofs`;
-  }
-  return import.meta.env.VITE_DISTRO_URL || `${base}distros/alpine.erofs`;
+  const configured = distro === "debian" ? import.meta.env.VITE_DEBIAN_URL : import.meta.env.VITE_DISTRO_URL;
+  const [first] = distroCandidates({ distro, base, configured: configured || undefined }).candidates;
+  if (!first) throw new Error(`No distro URL for ${distro}`);
+  return first;
 }
 
 /** The default Wisp endpoint for guest networking ("" = none configured). */
