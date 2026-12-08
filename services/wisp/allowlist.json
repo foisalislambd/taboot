@@ -1,0 +1,29 @@
+{
+  "comment": "Hosts the Taboot guest may reach through the Wisp proxy. The guest-side allowlist is enforced by @taboot/kernel (policyBackend); a production Wisp deployment should enforce the same list at the proxy too. Patterns: exact host, or *.suffix (matches the bare domain too).",
+  "allow": [
+    "dl-cdn.alpinelinux.org",
+    "*.alpinelinux.org",
+    "deb.debian.org",
+    "*.debian.org",
+    "archive.ubuntu.com",
+    "*.ubuntu.com",
+    "registry.npmjs.org",
+    "*.npmjs.org",
+    "nodejs.org",
+    "*.nodejs.org",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "*.pythonhosted.org",
+    "crates.io",
+    "*.crates.io",
+    "static.crates.io",
+    "proxy.golang.org",
+    "sum.golang.org",
+    "*.golang.org",
+    "github.com",
+    "*.github.com",
+    "githubusercontent.com",
+    "*.githubusercontent.com",
+    "objects.githubusercontent.com"
+  ]
+}

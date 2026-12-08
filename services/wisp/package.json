@@ -1,0 +1,46 @@
+{
+  "name": "@taboot/wisp",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Taboot's Wisp proxy launcher: runs an upstream Wisp server for guest networking, with Taboot's host allowlist. Published as @taboot/wisp; CLI: taboot-wisp.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "@types/node": "^22.15.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "taboot-wisp": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "allowlist.json",
+    "README.md"
+  ],
+  "keywords": [
+    "wisp",
+    "proxy",
+    "websocket",
+    "taboot",
+    "unkernel"
+  ],
+  "homepage": "https://github.com/foisalislambd/taboot#readme",
+  "bugs": {
+    "url": "https://github.com/foisalislambd/taboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foisalislambd/taboot.git",
+    "directory": "services/wisp"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

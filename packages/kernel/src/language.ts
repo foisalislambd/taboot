@@ -1,0 +1,125 @@
+/**
+ * Language detection and run plans — pure functions, no SDK calls.
+ *
+ * A {@link RunPlan} is either a direct program invocation (`exec`) or a
+ * shell command line (`shell`), used for languages that need a
+ * compile-then-run sequence (C, Rust).
+ */
+
+export type LanguageId =
+  | "python"
+  | "node"
+  | "typescript"
+  | "shell"
+  | "c"
+  | "go"
+  | "rust"
+  | "ruby"
+  | "php"
+  | "static"
+  | "unknown";
+
+export interface LanguageInfo {
+  id: LanguageId;
+  /** Human-readable name shown in the UI. */
+  label: string;
+  /** Monaco editor language id. */
+  monacoLanguage: string;
+}
+
+const BY_EXTENSION: Readonly<Record<string, LanguageInfo>> = {
+  py: { id: "python", label: "Python", monacoLanguage: "python" },
+  js: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
+  mjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
+  cjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
+  ts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
+  sh: { id: "shell", label: "Shell", monacoLanguage: "shell" },
+  bash: { id: "shell", label: "Shell", monacoLanguage: "shell" },
+  c: { id: "c", label: "C", monacoLanguage: "c" },
+  h: { id: "c", label: "C", monacoLanguage: "c" },
+  go: { id: "go", label: "Go", monacoLanguage: "go" },
+  rs: { id: "rust", label: "Rust", monacoLanguage: "rust" },
+  rb: { id: "ruby", label: "Ruby", monacoLanguage: "ruby" },
+  php: { id: "php", label: "PHP", monacoLanguage: "php" },
+  html: { id: "static", label: "HTML", monacoLanguage: "html" },
+  htm: { id: "static", label: "HTML", monacoLanguage: "html" },
+  css: { id: "static", label: "CSS", monacoLanguage: "css" },
+  json: { id: "static", label: "JSON", monacoLanguage: "json" },
+  md: { id: "static", label: "Markdown", monacoLanguage: "markdown" },
+};
+
+const UNKNOWN: LanguageInfo = { id: "unknown", label: "Text", monacoLanguage: "plaintext" };
+
+/** The file extension (lower case, no dot) of a path, or "" when it has none. */
+export function fileExtension(path: string): string {
+  const base = path.split("/").pop() ?? path;
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return "";
+  return base.slice(dot + 1).toLowerCase();
+}
+
+/** Detect the language of a project file from its name. */
+export function detectLanguage(path: string): LanguageInfo {
+  const base = (path.split("/").pop() ?? path).toLowerCase();
+  if (base === "makefile" || base === "dockerfile") {
+    return { id: "shell", label: "Shell", monacoLanguage: "shell" };
+  }
+  return BY_EXTENSION[fileExtension(base)] ?? UNKNOWN;
+}
+
+export type RunPlan =
+  | { kind: "exec"; file: string; args: string[]; label: string }
+  | { kind: "shell"; command: string; label: string };
+
+function shellQuote(arg: string): string {
+  return "'" + arg.replace(/'/g, "'\\''") + "'";
+}
+
+/**
+ * How to run `guestPath` (an absolute path inside the guest, e.g.
+ * `/work/main.py`). Returns null for files that are not runnable
+ * (markup, styles, data, unknown types).
+ *
+ * Notes on runtimes: the guest images carry `node`/`npm`/`uv` shims that
+ * download the real tool on first use (needs network). `python3`, `go`,
+ * `rustc`, `ruby` and `php` come from the distro's package manager
+ * (`apk add python3` on Alpine, `apt install` on Debian).
+ */
+export function runPlanFor(guestPath: string): RunPlan | null {
+  const info = detectLanguage(guestPath);
+  switch (info.id) {
+    case "python":
+      return { kind: "exec", file: "python3", args: [guestPath], label: `python3 ${guestPath}` };
+    case "node":
+      return { kind: "exec", file: "node", args: [guestPath], label: `node ${guestPath}` };
+    case "typescript":
+      // The guest's Node shim is a current LTS, which strips types from .ts
+      // files natively (Node >= 22.6 with a flag, >= 23.6 by default).
+      return { kind: "exec", file: "node", args: [guestPath], label: `node ${guestPath}` };
+    case "shell":
+      return { kind: "exec", file: "sh", args: [guestPath], label: `sh ${guestPath}` };
+    case "go":
+      return { kind: "exec", file: "go", args: ["run", guestPath], label: `go run ${guestPath}` };
+    case "ruby":
+      return { kind: "exec", file: "ruby", args: [guestPath], label: `ruby ${guestPath}` };
+    case "php":
+      return { kind: "exec", file: "php", args: [guestPath], label: `php ${guestPath}` };
+    case "c": {
+      const out = "/tmp/taboot-run-c";
+      const command = `cc ${shellQuote(guestPath)} -o ${out} && ${out}`;
+      return { kind: "shell", command, label: command };
+    }
+    case "rust": {
+      const out = "/tmp/taboot-run-rs";
+      const command = `rustc ${shellQuote(guestPath)} -o ${out} && ${out}`;
+      return { kind: "shell", command, label: command };
+    }
+    default:
+      return null;
+  }
+}
+
+/** True when the file can be executed with the Run button. */
+export function isRunnable(path: string): boolean {
+  return runPlanFor(path) !== null;
+}

@@ -1,0 +1,46 @@
+# Taboot roadmap
+
+Where Taboot is, and what comes next. Shipped items describe what is in
+this repo today; planned items are honest intentions, not promises.
+
+## Shipped (0.1.0)
+
+- Monorepo: `@taboot/kernel` (SDK wrapper), `@taboot/web` (the app),
+  `@taboot/wisp` (proxy launcher), CI + GitHub Pages deploy, and the
+  VERSION.md-driven release pipeline (tag, GitHub Release, npm Trusted
+  Publishing, GitHub Packages).
+- Workspace: file tree + Monaco, real guest shell in xterm.js, Run with
+  language auto-detect and streaming output, Stop.
+- Templates: Python, Node.js, Static Web.
+- Preview: guest-server preview via `vm.fetch` (blob URL) and static
+  preview with inlined CSS/JS.
+- Persistence: project files on-device, OPFS/IndexedDB guest data disk,
+  snapshot save/restore.
+- AI panel: BYO OpenAI-compatible key, real file/run tools, agent loop.
+- Networking: Wisp + registry allowlist; settings for memory, distro,
+  network, disk reset.
+
+## Next
+
+- **Service-worker preview proxy**: serve the guest's dev server under
+  the page's own origin so sub-resources, websockets and HMR work —
+  replacing the blob-URL preview for guest servers.
+- **Git in the guest**: clone/open a repo URL into `/work` from the UI;
+  download the project as a zip.
+- **Share links**: encode a small project (or a snapshot reference)
+  into a URL so a Taboot session can be shared.
+- **Debian desktop experiments**: the SDK can drive a guest display on
+  a canvas (WebGL/WebGPU); a desktop mode is an experiment, not a
+  commitment.
+- **More languages out of the box**: first-run helpers that install
+  python3/go/rustc via the guest package manager when a run needs them.
+
+## Known limits (by design or by platform)
+
+- Heavy compiles run slower than native; the guest CPU is emulated
+  (aarch64 on the host's architecture) with a JIT.
+- Browsers without WebAssembly JSPI cannot boot the guest at all —
+  Chrome/Edge 137+, Firefox 153+, Safari 27+ as of this writing.
+- Guest networking is TCP-over-Wisp only: no inbound connections, no
+  IPv6, UDP is limited; a Wisp server must be deployed for internet.
+- The AI panel needs the user's own API key; there is no hosted model.

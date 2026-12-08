@@ -1,0 +1,163 @@
+name: Release
+
+# VERSION.md (repo root) is the single source of truth.
+# On every push to main:
+#   - VERSION.md <= latest GitHub Release  -> no release (skip, success)
+#   - VERSION.md >  latest GitHub Release  -> sync versions, build+test,
+#     tag vX.Y.Z, GitHub Release with assets, publish @taboot/kernel to
+#     npm (Trusted Publishing / OIDC — no NPM_TOKEN) and to GitHub
+#     Packages under the repo owner scope (GITHUB_TOKEN).
+# See docs/PUBLISHING.md for the one-time owner setup.
+#
+# workflow_dispatch re-runs are safe: if the tag/release already exists
+# for the current version, the decision step returns "skip".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Read latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "none")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Latest release tag: $TAG"
+
+      - name: Decide whether to release
+        id: decide
+        run: node scripts/check-release.mjs --latest "${{ steps.latest.outputs.tag }}"
+
+      - name: No release needed
+        if: steps.decide.outputs.action == 'skip'
+        run: echo "VERSION.md is not newer than the latest release; nothing to do."
+
+      - name: Sync version into package.json files
+        if: steps.decide.outputs.action == 'release'
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            for (const f of ["package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json"]) {
+              const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
+              pkg.version = v;
+              fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
+              console.log(f, "->", v);
+            }
+          '
+
+      - name: Install, check and build
+        if: steps.decide.outputs.action == 'release'
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          node --test scripts/check-release.test.mjs
+          npm run build
+
+      - name: Pack release assets
+        if: steps.decide.outputs.action == 'release'
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          mkdir -p release-assets
+          node scripts/fetch-distro.mjs --dir packages/distro-alpine
+          (cd apps/web/dist && zip -qr "../../../release-assets/taboot-web-v$VERSION.zip" .)
+          npm pack ./packages/kernel --pack-destination release-assets
+          npm pack ./services/wisp --pack-destination release-assets
+          npm pack ./packages/cli --pack-destination release-assets
+          npm pack ./packages/distro-alpine --pack-destination release-assets
+          ls -la release-assets
+
+      - name: Tag and create the GitHub Release
+        if: steps.decide.outputs.action == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release v$VERSION (version sync)" || echo "versions already in sync"
+          git push origin main || echo "nothing to push"
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            echo "Tag v$VERSION already exists; reusing it."
+          else
+            git tag -a "v$VERSION" -m "Taboot v$VERSION"
+            git push origin "v$VERSION"
+          fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists; uploading assets."
+            gh release upload "v$VERSION" release-assets/* --clobber
+          else
+            gh release create "v$VERSION" release-assets/* \
+              --title "Taboot v$VERSION" --generate-notes
+          fi
+
+      # npmjs.com via Trusted Publishing (OIDC). No NPM_TOKEN anywhere:
+      # the workflow's id-token is exchanged by npm for a short-lived
+      # publish grant, and --provenance attaches a signed attestation.
+      # Requires npm >= 11.5 (Node 24 ships it) and the one-time Trusted
+      # Publisher configuration on npmjs.com (docs/PUBLISHING.md).
+      - name: Publish @taboot packages to npm (trusted publishing)
+        if: steps.decide.outputs.action == 'release'
+        run: |
+          npm install -g npm@latest
+          (cd packages/kernel && npm publish --provenance --access public)
+          (cd services/wisp && npm publish --provenance --access public)
+          (cd packages/cli && npm publish --provenance --access public)
+          (cd packages/distro-alpine && npm publish --provenance --access public)
+
+      # GitHub Packages: the package scope must match the repo owner, so
+      # the same code is published there under @<owner>/kernel and
+      # @<owner>/wisp, from temporary copies with rewritten names. The
+      # owner is read from the repository context, so this keeps working
+      # unchanged if the repo is transferred to an organization.
+      - name: Publish to GitHub Packages under the repo owner's scope
+        if: steps.decide.outputs.action == 'release'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          publish_ghp() {
+            SRC="$1"; NAME="$2"
+            rm -rf "/tmp/ghp-$NAME"
+            cp -r "$SRC" "/tmp/ghp-$NAME"
+            cd "/tmp/ghp-$NAME"
+            PKG_NAME="@$OWNER/$NAME" node -e '
+              const fs = require("fs");
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              pkg.name = process.env.PKG_NAME;
+              pkg.publishConfig = { registry: "https://npm.pkg.github.com", access: "public" };
+              delete pkg.bin; // CLI name stays taboot-* only on npmjs
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            '
+            printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER" > .npmrc
+            npm publish --access public
+            cd "$GITHUB_WORKSPACE"
+          }
+          publish_ghp packages/kernel kernel
+          publish_ghp services/wisp wisp
+          publish_ghp packages/cli cli
+          publish_ghp packages/distro-alpine distro-alpine

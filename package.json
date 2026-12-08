@@ -1,0 +1,27 @@
+{
+  "name": "taboot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Taboot \u2014 a whole Linux, booted in a browser tab. Code editor, terminal, live preview and an AI coding panel, powered by a real Linux kernel compiled to WebAssembly (unkernel).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @taboot/web",
+    "build": "npm run build -w @taboot/kernel && npm run build -w @taboot/web && npm run build -w @taboot/wisp && npm run build -w @taboot/cli",
+    "typecheck": "npm run typecheck -w @taboot/kernel && npm run typecheck -w @taboot/web && npm run typecheck -w @taboot/wisp && npm run typecheck -w @taboot/cli",
+    "test": "npm run test -w @taboot/kernel",
+    "fetch-distro": "node scripts/fetch-distro.mjs",
+    "smoke": "node scripts/smoke-node.mjs"
+  },
+  "devDependencies": {
+    "unkernel": "0.3.0-261207-8a09fc1"
+  }
+}

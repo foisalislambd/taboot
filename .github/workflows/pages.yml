@@ -1,0 +1,51 @@
+name: Deploy to GitHub Pages
+
+# GitHub Pages is Taboot's primary launch path: free for public repos,
+# and the distro images + kernel wasm are served from GitHub Releases /
+# the Pages artifact itself (see docs/HOSTING.md).
+#
+# Pages cannot set COOP/COEP headers, so this build sets VITE_COI=1:
+# the app registers public/coi-serviceworker.js, which re-serves the
+# page with the isolation headers after one reload.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      VITE_BASE: /taboot/
+      VITE_COI: "1"
+      # Distro images live as GitHub Release assets, never in git.
+      VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
+      VITE_DEBIAN_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/debian.erofs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @taboot/kernel
+      - run: npm run build -w @taboot/web
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/web/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

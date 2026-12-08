@@ -1,0 +1,22 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Distro images are large binaries fetched on demand (npm run fetch-distro)
+apps/web/public/distros/*.erofs
+packages/distro-alpine/*.erofs
+packages/cli/app/
+!apps/web/public/distros/.gitkeep
+
+# Snapshots and local env
+*.snap
+.env
+.env.*
+!.env.example
+
+# Logs / OS / editor
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,27 @@
+{
+  "name": "@taboot/distro-alpine",
+  "version": "0.1.0",
+  "description": "The Alpine Linux guest image for Taboot (erofs), published as an npm asset package so the web app can load it from an npm CDN. The image binary is fetched at release time and is not in git.",
+  "license": "MIT",
+  "files": [
+    "alpine.erofs",
+    "README.md"
+  ],
+  "keywords": [
+    "taboot",
+    "alpine",
+    "linux",
+    "image",
+    "unkernel"
+  ],
+  "homepage": "https://github.com/foisalislambd/taboot#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foisalislambd/taboot.git",
+    "directory": "packages/distro-alpine"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

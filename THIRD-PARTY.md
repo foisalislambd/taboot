@@ -1,0 +1,48 @@
+# Third-party components
+
+Taboot's own code is MIT-licensed (see `LICENSE`). Taboot is built on top of
+third-party components that keep their own licences. The most important one:
+
+## unkernel (the Linux kernel that runs in the tab)
+
+- Project: https://github.com/pithings/unkernel — consumed **only** as the
+  published npm package `unkernel`; no unkernel source code is copied into
+  this repository.
+- The JavaScript/TypeScript SDK (`unkernel` package code) is **MIT**-licensed.
+- The kernel itself is **Linux, GPL-2.0-only**. It ships inside the npm
+  package as a separate WebAssembly module (`unkernel.wasm`) and is loaded
+  at runtime as an independent component. Taboot's MIT licence covers
+  Taboot's own code only; it does not relicense the kernel. If you
+  redistribute a bundle that includes `unkernel.wasm`, you must comply with
+  GPL-2.0 for that component (the corresponding source is the Linux kernel
+  plus the patches published in the unkernel repository).
+- The guest GL renderer (`virgl.wasm`: virglrenderer, MIT, with GPL-2.0
+  glue) and the Vulkan translator (`kwvk-naga.wasm`: MIT/Apache-2.0, with
+  GPL-2.0 glue) are part of the same npm package and are not used by
+  Taboot's default configuration.
+
+## Linux distribution images
+
+`scripts/fetch-distro.mjs` downloads Alpine Linux (and optionally Debian)
+guest images published with unkernel releases. Those images contain the
+distributions' own packages, each under its own licence (Alpine packages
+are predominantly MIT/BSD/Apache-2.0/GPL/LGPL as marked in each package).
+The images are **not** committed to this repository.
+
+## Other dependencies
+
+Runtime and build dependencies (React, Vite, Monaco Editor, xterm.js,
+TypeScript, Vitest, …) are listed in each workspace's `package.json` and in
+the root `package-lock.json`; each is distributed under its own permissive
+licence (MIT/Apache-2.0/BSD/ISC).
+
+## coi-serviceworker technique (GitHub Pages builds only)
+
+GitHub Pages cannot set COOP/COEP headers, so the Pages build registers a
+small service worker (`apps/web/public/coi-serviceworker.js`) that
+re-serves responses with the isolation headers added. The technique —
+and the name — come from **coi-serviceworker** by Guido Zuidhof
+(https://github.com/gzuidhof/coi-serviceworker), MIT-licensed. Taboot's
+worker is an original, minimal implementation of the same approach.
+Hosts that set real headers (Cloudflare Pages, Netlify, any server you
+control) do not use it.

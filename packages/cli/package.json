@@ -1,0 +1,50 @@
+{
+  "name": "@taboot/cli",
+  "version": "0.1.0",
+  "description": "Run Taboot locally with one command: npx @taboot/cli serves the built Taboot web app with the cross-origin isolation headers it needs.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "taboot": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "app",
+    "README.md"
+  ],
+  "keywords": [
+    "taboot",
+    "linux",
+    "webassembly",
+    "cli",
+    "static-server"
+  ],
+  "homepage": "https://github.com/foisalislambd/taboot#readme",
+  "bugs": {
+    "url": "https://github.com/foisalislambd/taboot/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foisalislambd/taboot.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ../../scripts/bundle-web-app.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/httpUtil.test.mjs",
+    "start": "node dist/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "@types/node": "^22.15.0"
+  }
+}
