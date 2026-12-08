@@ -1,0 +1,51 @@
+name: Distro images
+
+# Publishes the guest distro images as assets of the `distros-v1`
+# GitHub Release. The hosted site (pages.yml) points VITE_DISTRO_URL /
+# VITE_DEBIAN_URL at these assets, and the `taboot` CLI downloads from
+# the same URLs — without them the site cannot boot its guest.
+#
+# Manual dispatch only: the images change when upstream publishes new
+# ones, not when Taboot's code changes. The release is a prerelease
+# with a non-version tag, so it never interferes with the VERSION.md
+# release flow (check-release ignores non-version tags).
+#
+# The fetch uses the repo's own machinery (scripts/fetch-distro.mjs),
+# which verifies every image against upstream's published sha256
+# before anything is uploaded.
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: distros
+  cancel-in-progress: false
+
+jobs:
+  distros:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Fetch the distro images (checksum-verified)
+        run: node scripts/fetch-distro.mjs --debian --dir staging-distros
+      - name: Create the distros-v1 release if missing, upload the assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view distros-v1 >/dev/null 2>&1; then
+            gh release create distros-v1 --prerelease \
+              --title "Taboot distro images" \
+              --notes "Guest distro images for the hosted Taboot site and the @taboot/cli downloader. Verify downloads with: sha256sum -c CHECKSUMS"
+          fi
+          gh release upload distros-v1 \
+            staging-distros/alpine.erofs \
+            staging-distros/debian.erofs \
+            staging-distros/CHECKSUMS \
+            --clobber
+          gh release view distros-v1 --json assets --jq '.assets[] | "\(.name) \(.size)"'
