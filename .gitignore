@@ -23,6 +23,12 @@ release-assets/
 .env.*
 !.env.example
 
+# Playwright
+test-results/
+playwright-report/
+e2e/artifacts/
+blob-report/
+
 # Logs / OS / editor
 *.log
 .DS_Store

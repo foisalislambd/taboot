@@ -146,7 +146,7 @@ The app takes the image location from `VITE_DISTRO_URL` (Alpine) /
    send CORS headers.
 3. **npm CDN (Alpine only)** — the image is also published as the npm
    asset package `@taboot/distro-alpine`:
-   `https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.1/alpine.erofs`
+   `https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.2/alpine.erofs`
    (unpkg works too). **Size limit, honestly:** jsDelivr will not serve
    individual files over ~20 MB. Alpine (~4 MB) fits; Debian (~78 MB)
    does not — there is deliberately no `@taboot/distro-debian`, and

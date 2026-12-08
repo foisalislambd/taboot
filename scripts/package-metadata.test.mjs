@@ -20,6 +20,23 @@ const PUBLISHED = [
   "services/wisp/package.json",
 ];
 
+test("workspace versions match VERSION.md", async () => {
+  const version = (await readFile(path.join(root, "VERSION.md"), "utf8")).match(/^\d+\.\d+\.\d+$/m)?.[0];
+  assert.ok(version, "VERSION.md must contain an X.Y.Z line");
+  const manifests = [
+    "package.json",
+    "apps/web/package.json",
+    ...PUBLISHED,
+  ];
+  for (const rel of manifests) {
+    const pkg = JSON.parse(await readFile(path.join(root, rel), "utf8"));
+    assert.equal(pkg.version, version, rel);
+    if (pkg.dependencies?.["@taboot/kernel"]) {
+      assert.equal(pkg.dependencies["@taboot/kernel"], `^${version}`, `${rel} @taboot/kernel`);
+    }
+  }
+});
+
 test("published packages have the metadata npm and the release workflow need", async () => {
   for (const rel of PUBLISHED) {
     const pkg = JSON.parse(await readFile(path.join(root, rel), "utf8"));

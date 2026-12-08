@@ -32,3 +32,10 @@ jobs:
         run: node scripts/fetch-distro.mjs --dir packages/distro-alpine
       - name: Bin install-and-run smoke (packs + installs the artifacts)
         run: npm run test:bin
+      # Boots the real guest in Chromium (COOP/COEP). The image fetched
+      # above is what `taboot --distro` serves; Playwright's webServer
+      # starts the built CLI.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke (boot the guest)
+        run: npm run test:e2e
