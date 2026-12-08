@@ -57,6 +57,7 @@ export {
   type PackName,
 } from "./offlinePacks.js";
 export { inlineStaticSite, type StaticSite } from "./staticPreview.js";
+export { archiveToMemoryFs, parseTar, type TarEntry } from "./tar.js";
 export { createFrameParser, encodeClientFrame, splitHttpHead, type ParsedFrame } from "./wsFrame.js";
 export { checkBrowserSupport, supportHints, type SupportReport } from "./support.js";
 export {

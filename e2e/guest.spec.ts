@@ -327,7 +327,13 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   await expect(preview.getByRole("button", { name: "express-ok" })).toBeVisible();
 
   await runStarter(/create-next-app/);
-  await expect(preview.getByText("Get started by editing")).toBeVisible({ timeout: 360_000 });
+  await expect(async () => {
+    const text = await preview.locator("body").innerText().catch(() => "");
+    if (text.includes("Get started by editing")) return;
+    const term = await page.locator(".terminal-task .xterm-accessibility-tree").innerText().catch(() => "");
+    const note = await page.locator(".preview .pane-note").innerText().catch(() => "");
+    throw new Error(`next preview is not the starter yet\nnote: ${note}\npreview: ${text.slice(0, 500)}\nterminal:\n${term.slice(-1800)}`);
+  }).toPass({ timeout: 360_000 });
   await expect(preview.getByRole("img", { name: "Next.js logo" })).toBeVisible();
   await shot(page, "13-next.png");
   await page.getByRole("button", { name: "Dismiss" }).click().catch(() => undefined);

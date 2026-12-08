@@ -2,6 +2,7 @@ import { createKernel, decodeSnapshot, encodeSnapshot } from "unkernel";
 import type {
   BootProgress,
   ExecResult,
+  FsSource,
   GuestSocket,
   KernelHandle,
   KernelSnapshot,
@@ -316,6 +317,20 @@ export class TabootSession {
    */
   connectGuest(port: number): Promise<GuestSocket> {
     return this.vm.connect(port, { timeout: 15_000 });
+  }
+
+  /**
+   * Mount a host file tree at a `/tmp/taboot-*` path. Used for runtime
+   * packs that were extracted in the browser instead of by guest tar.
+   */
+  async mountTree(guestPath: string, fs: FsSource): Promise<void> {
+    if (!/^\/tmp\/[a-z0-9][a-z0-9/_-]*$/.test(guestPath)) {
+      throw new Error(`Refusing mount path ${guestPath}`);
+    }
+    const existing = this.vm.mounts.get(guestPath);
+    if (existing?.mounted) await existing.unmount({ timeout: 60_000 });
+    await this.execShell(`mkdir -p ${guestPath}`);
+    await this.vm.mount(guestPath, fs, { timeout: 120_000, requestTimeout: 180_000 });
   }
 
   /**

@@ -1,4 +1,5 @@
 import {
+  archiveToMemoryFs,
   shellQuote,
   withPathPrefix,
   type ProjectFiles,
@@ -82,6 +83,62 @@ export async function ensureGuestRuntime(
   return true;
 }
 
+/** Copy .node/.so off the 9p mount so dlopen can mmap them, then bind them back. */
+function localizeNativesCommand(dest: string): string {
+  const name = dest.slice(dest.lastIndexOf("/") + 1);
+  return [
+    "set -e",
+    `dest=${dest}`,
+    `base=/tmp/taboot-native/${name}`,
+    `find "$dest" -type f \\( -name '*.node' -o -name '*.so' -o -name '*.so.*' \\) > /tmp/taboot-native-list`,
+    `while IFS= read -r src; do`,
+    `  [ -n "$src" ] || continue`,
+    `  rel=\${src#"$dest"/}`,
+    `  dst="$base/$rel"`,
+    `  mkdir -p "$(dirname "$dst")"`,
+    `  cp "$src" "$dst"`,
+    `  mount --bind "$dst" "$src"`,
+    `done < /tmp/taboot-native-list`,
+  ].join("\n");
+}
+
+/**
+ * Extract a node_modules pack in the browser and mount it. Returns false
+ * when the guest should unpack the tarball itself.
+ */
+async function mountPack(
+  session: TabootSession,
+  pack: TemplatePack,
+  bytes: Uint8Array,
+  revision: string,
+  onStatus: (line: string) => void,
+): Promise<boolean> {
+  const marker = `${pack.dest}/.taboot-pack-ok`;
+  onStatus(`Extracting ${pack.label} (${megabytes(bytes.byteLength)})…\n`);
+  try {
+    const tree = await archiveToMemoryFs(bytes);
+    tree.writeFile("/.taboot-pack-ok", revision);
+    await session.mountTree(pack.dest, tree);
+    const seen = await session.execShell(
+      `ok=0; for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(cat ${marker} 2>/dev/null)" = ${shellQuote(revision)} ] && ok=1 && break; sleep 0.3; done; [ "$ok" = 1 ]`,
+    );
+    if (seen.exitCode !== 0) throw new Error("The mounted pack is not visible in the guest yet");
+    // bind mounts need root. execShell's default user on the distro is not root.
+    const localize = await session.execShell(localizeNativesCommand(pack.dest), { user: 0 });
+    if (localize.exitCode !== 0) {
+      throw new Error((localize.stderr || localize.stdout || "Could not place native addons on the guest disk").trim());
+    }
+    onStatus(`${pack.label} is ready.\n`);
+    return true;
+  } catch (mountError) {
+    const reason = mountError instanceof Error ? mountError.message : String(mountError);
+    onStatus(`Browser extract could not be used (${reason}). Unpacking inside the guest…\n`);
+    const existing = session.vm.mounts.get(pack.dest);
+    if (existing?.mounted) await existing.unmount({ timeout: 60_000 }).catch(() => undefined);
+    return false;
+  }
+}
+
 async function ensureGuestPack(
   session: TabootSession,
   files: ProjectFiles,
@@ -95,15 +152,22 @@ async function ensureGuestPack(
   const ready = await session.execShell(`[ "$(cat ${marker} 2>/dev/null)" = ${shellQuote(revision)} ]`);
   if (ready.exitCode !== 0) {
     const bytes = await loadAsset(pack.asset, pack.label, onStatus);
-    onStatus(`Unpacking ${pack.label} in the guest (${megabytes(bytes.byteLength)})…\n`);
-    const staged = `/.taboot/${pack.asset}`;
-    await waitForGuestFile(session, files, staged, bytes);
-    const unpack = await session.execShell(
-      `rm -rf ${pack.dest} && mkdir -p ${pack.dest} && tar -xzf /work/${staged.slice(1)} -C ${pack.dest} && printf %s ${shellQuote(revision)} > ${marker}`,
-    );
-    files.remove(staged.slice(1));
-    if (unpack.exitCode !== 0) {
-      throw new Error((unpack.stderr || unpack.stdout || `Could not unpack ${pack.label}`).trim());
+    // node_modules packs are extracted in the browser and mounted. Guest
+    // tar of the Next archive is tens of thousands of files plus gzip,
+    // and that does not finish before the preview stops waiting. Native
+    // addons are copied onto the guest disk: the 9p cache cannot mmap them.
+    const mounted = pack.link ? await mountPack(session, pack, bytes, revision, onStatus) : false;
+    if (!mounted) {
+      onStatus(`Unpacking ${pack.label} in the guest (${megabytes(bytes.byteLength)})…\n`);
+      const staged = `/.taboot/${pack.asset}`;
+      await waitForGuestFile(session, files, staged, bytes);
+      const unpack = await session.execShell(
+        `rm -rf ${pack.dest} && mkdir -p ${pack.dest} && tar -xzf /work/${staged.slice(1)} -C ${pack.dest} && printf %s ${shellQuote(revision)} > ${marker}`,
+      );
+      files.remove(staged.slice(1));
+      if (unpack.exitCode !== 0) {
+        throw new Error((unpack.stderr || unpack.stdout || `Could not unpack ${pack.label}`).trim());
+      }
     }
   }
   if (pack.link) {
@@ -190,7 +254,56 @@ export async function prepareTemplate(
     await ensureGuestPack(session, files, pack, onStatus);
     if (pack.path) dirs.push(pack.path);
   }
+  if (template.server && template.runtime?.bin === "node") {
+    await freeListenPort(session, template.server.port, libs, dirs);
+  }
   return { path: dirs.join(":"), libs };
+}
+
+const FREE_PORT_SCRIPT = `
+const fs = require("fs");
+const port = Number(process.argv[2]);
+const hex = port.toString(16).toUpperCase().padStart(4, "0");
+function inodes(file) {
+  let text = "";
+  try { text = fs.readFileSync(file, "utf8"); } catch (e) { return []; }
+  const found = [];
+  for (const line of text.split("\\n")) {
+    const parts = line.trim().split(/\\s+/);
+    if (parts.length < 10 || parts[3] !== "0A") continue;
+    if (!(parts[1] || "").endsWith(":" + hex)) continue;
+    found.push(parts[9]);
+  }
+  return found;
+}
+const want = new Set(inodes("/proc/net/tcp").concat(inodes("/proc/net/tcp6")));
+if (want.size === 0) process.exit(0);
+const killed = new Set();
+for (const pid of fs.readdirSync("/proc")) {
+  if (!/^\\d+$/.test(pid)) continue;
+  let fds = [];
+  try { fds = fs.readdirSync("/proc/" + pid + "/fd"); } catch (e) { continue; }
+  for (const fd of fds) {
+    let link = "";
+    try { link = fs.readlinkSync("/proc/" + pid + "/fd/" + fd); } catch (e) { continue; }
+    const match = /^socket:\\[(\\d+)\\]$/.exec(link);
+    if (match && want.has(match[1])) killed.add(pid);
+  }
+}
+for (const pid of killed) {
+  try { process.kill(Number(pid), "SIGKILL"); } catch (e) {}
+}
+`.trim();
+
+/** A previous dev server can still hold the port. Next stays on 8000 or exits, so the preview would keep showing the old app. */
+async function freeListenPort(session: TabootSession, port: number, libs: boolean, dirs: string[]): Promise<void> {
+  const script = "/.taboot/free-port.cjs";
+  const path = dirs.length > 0 ? `PATH="${dirs.join(":")}:$PATH"` : "";
+  const ld = libs ? `LD_LIBRARY_PATH="${LIB_DIR}:$LD_LIBRARY_PATH"` : "";
+  const env = [ld, path].filter((part) => part.length > 0).join(" ");
+  await waitForGuestFile(session, session.files, script, new TextEncoder().encode(FREE_PORT_SCRIPT));
+  await session.execShell(`${env} node /work/${script.slice(1)} ${port}`.trim()).catch(() => undefined);
+  session.files.remove(script.slice(1));
 }
 
 /** Apply the guest PATH and libgcc location to a run plan. */

@@ -33,7 +33,7 @@ export default defineConfig({
   webServer: {
     command: pages
       ? "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --root /tmp/taboot-pages-root --distro packages/distro-alpine/alpine.erofs"
-      : "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --distro packages/distro-alpine/alpine.erofs",
+      : "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --root apps/web/dist --distro packages/distro-alpine/alpine.erofs",
     url: `${origin}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

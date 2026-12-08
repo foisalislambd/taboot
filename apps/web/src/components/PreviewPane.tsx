@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inlineStaticSite } from "@taboot/kernel";
 import type { ProjectFiles, ProjectTemplate, TabootSession } from "@taboot/kernel";
-import { activatePreview, guestPreviewBase, guestPreviewUrl, previewProxyReady } from "../lib/previewProxy";
+import { activatePreview, guestPreviewUrl, previewProxyReady } from "../lib/previewProxy";
 
 interface Props {
   session: TabootSession;
@@ -86,14 +86,16 @@ export default function PreviewPane({ session, files, filesVersion, template, la
     setStatus("starting");
     setMessage(`Waiting for the terminal task on guest port ${server.port}…`);
     let lastError: unknown = null;
-    for (let attempt = 0; attempt < 180; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    // A full HTTP GET waits out Next's first compile and holds that request,
+    // so the preview iframe never opens. Connecting is enough: the iframe
+    // loads the page itself, and the compile shows up there.
+    for (let attempt = 0; attempt < 480; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
       if (gen !== startGenRef.current) return;
       try {
-        const probe = (server.paths ?? "strip") === "full" ? `${guestPreviewBase(server.port)}/` : "/";
-        const response = await session.fetchGuest(server.port, probe);
+        const socket = await session.connectGuest(server.port);
+        await socket.close().catch(() => undefined);
         if (gen !== startGenRef.current) return;
-        if (response.status >= 500) throw new Error(`Guest returned ${response.status}`);
         const proxied = await previewProxyReady();
         if (!proxied) {
           setStatus("error");
