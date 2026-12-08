@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ProjectFiles,
   TEMPLATES,
+  coerceProjectTree,
   TabootSession,
   checkBrowserSupport,
   detectLanguage,
@@ -43,8 +44,14 @@ export default function App() {
   const bootGenRef = useRef(0);
 
   const [files] = useState<ProjectFiles>(() => {
-    const stored = loadJSON<Record<string, string> | null>("project.v1", null);
-    return new ProjectFiles(stored ?? { ...templateById("python")!.files });
+    const template = { ...templateById("python")!.files };
+    const stored = loadJSON<unknown>("project.v1", null);
+    // No saved project yet: start from the Python template. A saved
+    // value that is not an object, or that contains a path the project
+    // rejects, must not throw out of render — drop the bad entries.
+    if (stored == null) return new ProjectFiles(template);
+    if (typeof stored !== "object" || Array.isArray(stored)) return new ProjectFiles(template);
+    return new ProjectFiles(coerceProjectTree(stored));
   });
 
   const [fileList, setFileList] = useState<string[]>(() => files.listFiles());

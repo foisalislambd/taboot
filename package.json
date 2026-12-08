@@ -1,6 +1,6 @@
 {
   "name": "taboot",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Taboot — a whole Linux, booted in a browser tab. Code editor, terminal and live preview, powered by a real Linux kernel compiled to WebAssembly (unkernel). Bring your own AI: agent tools in @taboot/kernel and an MCP server in @taboot/mcp.",
   "license": "MIT",
@@ -16,13 +16,15 @@
   "scripts": {
     "dev": "npm run dev -w @taboot/web",
     "build": "npm run build -w @taboot/kernel && npm run build -w @taboot/web && npm run build -w @taboot/wisp && npm run build -w @taboot/cli && npm run build -w @taboot/mcp",
-    "typecheck": "npm run typecheck -w @taboot/kernel && npm run typecheck -w @taboot/web && npm run typecheck -w @taboot/wisp && npm run typecheck -w @taboot/cli && npm run typecheck -w @taboot/mcp",
-    "test": "npm run test -w @taboot/kernel && npm run test -w @taboot/cli && npm run test -w @taboot/wisp && npm run test -w @taboot/mcp && node --test scripts/check-release.test.mjs && node --test scripts/bundle-web-app.test.mjs",
+    "typecheck": "npm run build -w @taboot/kernel && npm run typecheck -w @taboot/kernel && npm run typecheck -w @taboot/web && npm run typecheck -w @taboot/wisp && npm run typecheck -w @taboot/cli && npm run typecheck -w @taboot/mcp",
+    "test": "npm run test -w @taboot/kernel && npm run test -w @taboot/cli && npm run test -w @taboot/wisp && npm run test -w @taboot/mcp && node --test scripts/check-release.test.mjs && node --test scripts/bundle-web-app.test.mjs && node --test scripts/github-api-path.test.mjs && node --test scripts/package-metadata.test.mjs",
     "test:bin": "node scripts/bin-smoke.mjs",
+    "test:e2e": "playwright test",
     "fetch-distro": "node scripts/fetch-distro.mjs",
     "smoke": "node scripts/smoke-node.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "unkernel": "0.3.0-261207-8a09fc1"
   }
 }

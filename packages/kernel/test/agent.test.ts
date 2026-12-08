@@ -136,6 +136,17 @@ describe("schema adapters", () => {
 });
 
 describe("executor", () => {
+  it("does not flag file text that starts with Error: as a tool failure", async () => {
+    const { tools } = setup();
+    await tools.execute("write_file", { path: "err.txt", content: "Error: this is the file\n" });
+    const read = await tools.call("read_file", { path: "err.txt" });
+    expect(read.isError).toBe(false);
+    expect(read.text.startsWith("Error: this is the file")).toBe(true);
+    const missing = await tools.call("read_file", { path: "nope.txt" });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toMatch(/^Error: no such file/);
+  });
+
   it("does full file CRUD against the project", async () => {
     const { tools } = setup();
     expect(await tools.execute("list_files", {})).toContain("main.py");

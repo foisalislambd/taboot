@@ -31,6 +31,20 @@ if (coiEnabled && "serviceWorker" in navigator) {
   }
 }
 
+// Monaco rejects in-flight work with CancellationError ("Canceled")
+// when the editor is disposed, including on reload. That rejection is
+// expected and otherwise surfaces as an unhandled page error.
+window.addEventListener("unhandledrejection", (event) => {
+  const reason: unknown = event.reason;
+  if (
+    reason instanceof Error &&
+    reason.name === "Canceled" &&
+    reason.message === "Canceled"
+  ) {
+    event.preventDefault();
+  }
+});
+
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing #root element");
 createRoot(rootElement).render(

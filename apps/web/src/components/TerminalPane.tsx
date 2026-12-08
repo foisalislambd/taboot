@@ -22,12 +22,28 @@ export default function TerminalPane({ session }: Props) {
       fontSize: 13,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       theme: { background: "#0d1226", foreground: "#dbe2f4" },
+      // Exposes the scrollback as text (`.xterm-accessibility-tree`) so
+      // the shell can be read without scraping the canvas, including
+      // by the browser smoke test.
+      screenReaderMode: true,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
     fit.fit();
     term.writeln("Connecting to the guest shell…");
+
+    // Keystrokes that arrive while spawnShell is still in flight used
+    // to be dropped (onData was attached only after the pty existed).
+    // Buffer them and flush once the shell is up.
+    const pendingInput: string[] = [];
+    term.onData((data) => {
+      if (!pty) {
+        pendingInput.push(data);
+        return;
+      }
+      void pty.write(data).catch(() => undefined);
+    });
 
     session
       .spawnShell(term.cols, term.rows)
@@ -44,9 +60,8 @@ export default function TerminalPane({ session }: Props) {
             }),
           )
           .catch(() => undefined);
-        term.onData((data) => {
-          void spawned.write(data).catch(() => undefined);
-        });
+        const queued = pendingInput.splice(0);
+        for (const data of queued) void spawned.write(data).catch(() => undefined);
       })
       .catch((error: unknown) => {
         term.writeln(`\r\nFailed to open a shell: ${error instanceof Error ? error.message : String(error)}`);

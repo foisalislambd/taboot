@@ -34,6 +34,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { githubRepoPath } from "./github-api-path.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -116,7 +117,7 @@ if (doUpload) {
   // 1) Does the release already exist? Only a real 404 means "not yet";
   //    any other failure (auth, network, rate limit) aborts loudly.
   let releaseId = null;
-  const probe = run("GET", `/repos/${repoSlug}/releases/tags/${tag}`);
+  const probe = run("GET", githubRepoPath(repoSlug, `/releases/tags/${tag}`));
   if (probe.httpStatus === "200") {
     const json = parseBody(probe.bodyText);
     if (typeof json.id !== "number") throw new Error("GitHub helper's release response has no numeric id");
@@ -140,7 +141,7 @@ if (doUpload) {
           prerelease: true,
         }),
       );
-      const created = run("POST", "/repos/${repoSlug}/releases", bodyFile);
+      const created = run("POST", githubRepoPath(repoSlug, "/releases"), bodyFile);
       if (created.httpStatus !== "201" && created.httpStatus !== "200") {
         throw new Error(`Release creation failed: HTTP ${created.httpStatus} — ${created.bodyText.slice(0, 200)}`);
       }

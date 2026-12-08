@@ -117,6 +117,31 @@ test("a truncated or tiny download is rejected and NOT cached", async (t) => {
   await assert.rejects(stat(path.join(dir, "alpine.erofs")));
 });
 
+test("a name that escapes the cache is refused before any download or write", async (t) => {
+  const calls = [];
+  const { dir, store } = await tempStore(t, {
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return new Response(BIG, { status: 200 });
+    },
+  });
+  await assert.rejects(store.resolve("../outside.erofs"), /refusing distro image name/);
+  await assert.rejects(store.resolve("/etc/passwd"), /refusing distro image name/);
+  await assert.rejects(store.resolve("alpine.erofs/../../x"), /refusing distro image name/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(stat(path.join(dir, "..", "outside.erofs")));
+});
+
+test("a declared size over the cap is rejected and not cached", async (t) => {
+  const { dir, store } = await tempStore(t, {
+    maxBytes: MIN_IMAGE_BYTES + 10,
+    fetchImpl: async () =>
+      new Response(BIG, { status: 200, headers: { "content-length": String(BIG.length) } }),
+  });
+  await assert.rejects(store.resolve("alpine.erofs"), /byte limit/);
+  await assert.rejects(stat(path.join(dir, "alpine.erofs")));
+});
+
 test("total failure reports every source and the offline hint", async (t) => {
   const fetchImpl = async () => new Response("no", { status: 500 });
   const { store } = await tempStore(t, { fetchImpl });

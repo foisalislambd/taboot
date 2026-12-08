@@ -2,7 +2,7 @@ import { createWriteStream } from "node:fs";
 import { mkdir, rename, stat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 /**
@@ -30,6 +30,22 @@ export const DISTRO_RELEASE_BASE =
 
 /** The real images are ~4 MB (Alpine) / ~78 MB (Debian); 1 MB is a floor. */
 export const MIN_IMAGE_BYTES = 1_000_000;
+
+/**
+ * Ceiling for a downloaded image. Debian is ~78 MB; anything larger is
+ * not a guest image we will cache (a hostile or broken URL must not
+ * fill the disk).
+ */
+export const MAX_IMAGE_BYTES = 200 * 1024 * 1024;
+
+/** Image file names the server and the cache will accept. No slashes, no `..`. */
+const IMAGE_NAME = /^[a-z0-9][a-z0-9-]*\.erofs$/;
+
+export function assertDistroName(name: string): void {
+  if (!IMAGE_NAME.test(name)) {
+    throw new Error(`refusing distro image name ${JSON.stringify(name)}`);
+  }
+}
 
 /** The cache directory for downloaded images. */
 export function defaultCacheDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -66,6 +82,8 @@ export interface DistroStoreOptions {
   baseUrl?: string;
   /** This package's own version, for the pinned npm-CDN fallback. */
   cliVersion: string | null;
+  /** Override for tests. Default {@link MAX_IMAGE_BYTES}. */
+  maxBytes?: number;
   fetchImpl?: typeof fetch;
   log?: (message: string) => void;
 }
@@ -97,6 +115,9 @@ export class DistroStore {
    * message when no source can provide the image.
    */
   async resolve(name: string): Promise<string> {
+    // Before any path join: `../` or an absolute name would write
+    // outside the cache, and the same string is interpolated into URLs.
+    assertDistroName(name);
     if (name === "alpine.erofs" && this.opts.explicitPath) return this.opts.explicitPath;
     const cached = path.join(this.opts.cacheDir, name);
     if (await isUsableFile(cached)) return cached;
@@ -120,9 +141,24 @@ export class DistroStore {
         const response = await fetchImpl(url, { redirect: "follow" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         if (!response.body) throw new Error("empty response body");
-        await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
-        const info = await stat(tmp);
+        const maxBytes = this.opts.maxBytes ?? MAX_IMAGE_BYTES;
         const declared = Number(response.headers.get("content-length"));
+        if (Number.isFinite(declared) && declared > maxBytes) {
+          throw new Error(`image is ${declared} bytes, over the ${maxBytes} byte limit`);
+        }
+        let received = 0;
+        const limiter = new Transform({
+          transform(chunk, _encoding, callback) {
+            received += chunk.length;
+            if (received > maxBytes) {
+              callback(new Error(`download exceeded ${maxBytes} bytes`));
+              return;
+            }
+            callback(null, chunk);
+          },
+        });
+        await pipeline(Readable.fromWeb(response.body), limiter, createWriteStream(tmp));
+        const info = await stat(tmp);
         if (Number.isFinite(declared) && declared > 0 && info.size !== declared) {
           throw new Error(`truncated download (${info.size} of ${declared} bytes)`);
         }

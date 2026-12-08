@@ -1,6 +1,6 @@
 {
   "name": "@taboot/wisp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "type": "module",
   "description": "Taboot's Wisp proxy launcher: supervises an upstream Wisp server for guest networking and publishes Taboot's host allowlist for it (the launcher itself does not enforce the allowlist on traffic). Published as @taboot/wisp; CLI: taboot-wisp.",
@@ -8,7 +8,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && chmod +x dist/index.js",
     "prepack": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.json && node --test test/*.test.mjs",
@@ -20,7 +20,7 @@
   },
   "main": "./dist/index.js",
   "bin": {
-    "taboot-wisp": "./dist/index.js"
+    "taboot-wisp": "dist/index.js"
   },
   "files": [
     "dist",

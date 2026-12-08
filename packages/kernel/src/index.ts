@@ -5,10 +5,11 @@ export {
   toOpenAiTools,
   type AgentToolDefinition,
   type AgentToolOptions,
+  type AgentToolResult,
   type AgentToolSet,
   type JsonSchema,
 } from "./agent.js";
-export { ProjectFiles, normalizeProjectPath } from "./files.js";
+export { ProjectFiles, coerceProjectTree, normalizeProjectPath } from "./files.js";
 export {
   detectLanguage,
   fileExtension,
@@ -29,6 +30,7 @@ export {
   TabootSession,
   WORK_DIR,
   bootShape,
+  guestFetchUrl,
   networkNeedsPolicy,
   resetPersistentDisk,
   type BootOptions,

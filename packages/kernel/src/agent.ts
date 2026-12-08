@@ -19,7 +19,10 @@ import type { StreamingRun, TabootSession } from "./session.js";
  * No AI SDK is a dependency of this package; the adapters are pure
  * data transformations. Tool results are always strings, and tool
  * failures come back as `Error: …` strings — `execute` never throws,
- * so an agent loop can feed every outcome back to the model.
+ * so an agent loop can feed every outcome back to the model. A
+ * successful result can also start with that prefix (a file's text,
+ * a program's stdout); {@link AgentToolSet.call} reports `isError`
+ * separately so hosts do not have to guess.
  *
  * Executions are SERIALIZED: one tool runs at a time per tool set.
  * Snapshot/restore reboot the guest, so letting a restore overlap an
@@ -44,6 +47,20 @@ export interface AgentToolDefinition {
   parameters: JsonSchema;
 }
 
+export interface AgentToolResult {
+  text: string;
+  /** False when `text` is a successful result, even if that text starts with `Error:`. */
+  isError: boolean;
+}
+
+/** A tool failure whose message is already the user-facing `Error: …` string. */
+class ToolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ToolError";
+  }
+}
+
 export interface AgentToolSet {
   /** The tool definitions, in a stable order. */
   readonly tools: readonly AgentToolDefinition[];
@@ -53,6 +70,11 @@ export interface AgentToolSet {
    * Calls are serialized per tool set (see the module docstring).
    */
   execute(name: string, args: Record<string, unknown>): Promise<string>;
+  /**
+   * {@link execute} plus whether the outcome is a tool failure.
+   * Prefer this over checking that the text starts with `Error:`.
+   */
+  call(name: string, args: Record<string, unknown>): Promise<AgentToolResult>;
   /**
    * Bytes of a snapshot taken through the tools, by its id.
    * Returns a COPY: mutating it cannot corrupt the stored snapshot.
@@ -319,7 +341,8 @@ export function createAgentTools(
       case "read_file": {
         const path = stringArg(args, "path");
         const text = files().readText(path);
-        return text === undefined ? `Error: no such file: ${path}` : truncate(text);
+        if (text === undefined) throw new ToolError(`Error: no such file: ${path}`);
+        return truncate(text);
       }
       case "write_file": {
         const path = stringArg(args, "path");
@@ -336,7 +359,7 @@ export function createAgentTools(
         // nor listFiles can (both only see files) — an earlier version
         // built isDir from listFiles prefixes and reported an existing
         // empty directory as "no such file".
-        if (!files().exists(path)) return `Error: no such file: ${path}`;
+        if (!files().exists(path)) throw new ToolError(`Error: no such file: ${path}`);
         files().remove(path);
         return `Deleted ${path}.`;
       }
@@ -348,8 +371,10 @@ export function createAgentTools(
           collected.onChunk,
         );
         if (timedOut) {
-          return truncate(
-            `Error: command timed out after ${timeoutMs}ms and was killed: ${command}\nstdout:\n${collected.text("stdout")}\nstderr:\n${collected.text("stderr")}`,
+          throw new ToolError(
+            truncate(
+              `Error: command timed out after ${timeoutMs}ms and was killed: ${command}\nstdout:\n${collected.text("stdout")}\nstderr:\n${collected.text("stderr")}`,
+            ),
           );
         }
         const tail = !end
@@ -372,7 +397,9 @@ export function createAgentTools(
         );
         const output = `${collected.text("stdout")}${collected.text("stderr")}`;
         if (timedOut) {
-          return truncate(`Error: run_file timed out after ${timeoutMs}ms and was killed: ${path}\n${output}`);
+          throw new ToolError(
+            truncate(`Error: run_file timed out after ${timeoutMs}ms and was killed: ${path}\n${output}`),
+          );
         }
         const tail =
           !end || end.type === "exit"
@@ -427,7 +454,7 @@ export function createAgentTools(
           return await Promise.race([exchange, deadline]);
         } catch (error) {
           if (timedOut) {
-            return `Error: fetch_guest timed out after ${timeoutMs}ms (guest port ${port})`;
+            throw new ToolError(`Error: fetch_guest timed out after ${timeoutMs}ms (guest port ${port})`);
           }
           throw error;
         } finally {
@@ -454,11 +481,11 @@ export function createAgentTools(
       case "restore_snapshot": {
         const id = stringArg(args, "snapshot_id");
         const bytes = snapshots.get(id);
-        if (!bytes) return `Error: unknown snapshot id: ${id}`;
+        if (!bytes) throw new ToolError(`Error: unknown snapshot id: ${id}`);
         if (!options.reboot) {
-          return (
+          throw new ToolError(
             `Error: this host cannot reboot the guest from a snapshot. The snapshot bytes (${bytes.byteLength}) ` +
-            "are held by the tool set (getSnapshot) — the host application must reboot the session with them."
+              "are held by the tool set (getSnapshot) — the host application must reboot the session with them.",
           );
         }
         // The callback gets a copy: a host that consumes or mutates
@@ -467,18 +494,22 @@ export function createAgentTools(
         return `Guest rebooted from snapshot ${id}.`;
       }
       default:
-        return `Error: unknown tool ${name}`;
+        throw new ToolError(`Error: unknown tool ${name}`);
     }
   }
 
-  async function executeInner(name: string, args: Record<string, unknown>): Promise<string> {
+  async function executeInner(name: string, args: Record<string, unknown>): Promise<AgentToolResult> {
     try {
       if (typeof args !== "object" || args === null || Array.isArray(args)) {
-        return "Error: tool arguments must be an object.";
+        return { text: "Error: tool arguments must be an object.", isError: true };
       }
-      return await runChecked(name, args);
+      return { text: await runChecked(name, args), isError: false };
     } catch (error) {
-      return `Error: ${error instanceof Error ? error.message : String(error)}`;
+      if (error instanceof ToolError) return { text: error.message, isError: true };
+      return {
+        text: `Error: ${error instanceof Error ? error.message : String(error)}`,
+        isError: true,
+      };
     }
   }
 
@@ -486,9 +517,9 @@ export function createAgentTools(
   // tools racing on one guest corrupt each other's assumptions.
   let tail: Promise<unknown> = Promise.resolve();
 
-  return {
+  const toolSet: AgentToolSet = {
     tools: AGENT_TOOL_DEFINITIONS,
-    execute(name, args) {
+    call(name, args) {
       const task = tail.then(() => executeInner(name, args));
       tail = task.then(
         () => undefined,
@@ -496,7 +527,11 @@ export function createAgentTools(
       );
       return task;
     },
+    execute(name, args) {
+      return toolSet.call(name, args).then((result) => result.text);
+    },
     getSnapshot: (id) => snapshots.get(id)?.slice(),
     dropSnapshot: (id) => snapshots.delete(id),
   };
+  return toolSet;
 }

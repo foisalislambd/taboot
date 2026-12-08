@@ -111,12 +111,11 @@ jobs:
           VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
         run: |
           npm ci
-          # @taboot/mcp typechecks and tests against @taboot/kernel's
-          # BUILT types (dist/index.d.ts); a clean checkout has no dist
-          # yet, so the kernel must be built before typecheck/test.
-          # (Round-3 audit: the first real release run failed exactly
-          # here — TS2307 in packages/mcp.)
-          npm run build -w @taboot/kernel
+          # typecheck builds @taboot/kernel first. mcp typechecks against
+          # its built declarations (dist/index.d.ts); a clean checkout
+          # has none yet. (Round-3 audit: the first real release run
+          # failed here — TS2307 in packages/mcp — when typecheck ran
+          # before that build.)
           npm run typecheck
           npm test
           npm run build
@@ -135,6 +134,24 @@ jobs:
           npm pack ./packages/distro-alpine --pack-destination release-assets
           npm pack ./packages/mcp --pack-destination release-assets
           ls -la release-assets
+
+      # npm CLI 11.5.1 is the minimum that can exchange the OIDC token.
+      # Node 24's bundled npm is newer today; fail closed if a runner
+      # image ever ships an older one.
+      - name: Require npm >= 11.5.1 for trusted publishing
+        if: steps.decide.outputs.action == 'release'
+        run: |
+          node -e '
+            const { execSync } = require("node:child_process");
+            const version = execSync("npm -v", { encoding: "utf8" }).trim();
+            const [major, minor, patch] = version.split(".").map((part) => Number(part));
+            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+            if (!ok) {
+              console.error("npm " + version + " is older than 11.5.1; trusted publishing needs at least that");
+              process.exit(1);
+            }
+            console.log("npm " + version + " supports trusted publishing");
+          '
 
       # npmjs.com via Trusted Publishing (OIDC). No NPM_TOKEN anywhere:
       # the workflow's id-token is exchanged by npm for a short-lived

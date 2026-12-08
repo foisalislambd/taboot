@@ -92,6 +92,27 @@ export class ProjectFiles {
   }
 }
 
+/**
+ * Keep only string entries whose paths stay inside the project.
+ * Stored project JSON is user-editable (devtools, older versions);
+ * a non-object, a non-string value, or a `..` path must not throw
+ * out of the app's startup or write outside the project.
+ */
+export function coerceProjectTree(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const tree: Record<string, string> = {};
+  for (const [key, content] of Object.entries(value)) {
+    if (typeof content !== "string") continue;
+    try {
+      normalizeProjectPath(key);
+    } catch {
+      continue;
+    }
+    tree[key] = content;
+  }
+  return tree;
+}
+
 /** Validate and normalize a project-relative path to its guest form (`/main.py`). Throws on empty paths and `..` escapes. */
 export function normalizeProjectPath(path: string): string {
   // A guest-absolute path under the mount point names the same file:

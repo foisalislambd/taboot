@@ -306,8 +306,7 @@ export class TabootSession {
    * Used by the preview pane: the response is the guest server's own.
    */
   async fetchGuest(port: number, path = "/", init?: RequestInit): Promise<Response> {
-    const clean = path.startsWith("/") ? path : `/${path}`;
-    return this.vm.fetch(`http://localhost:${port}${clean}`, init);
+    return this.vm.fetch(guestFetchUrl(port, path), init);
   }
 
   /**
@@ -338,6 +337,33 @@ export class TabootSession {
   async stop(): Promise<void> {
     await this.vm.stop();
   }
+}
+
+/**
+ * URL for {@link TabootSession.fetchGuest}. The request stays on the
+ * guest's loopback: a path like `@evil.example/` or a non-integer port
+ * must not retarget the host the way string concatenation can.
+ */
+export function guestFetchUrl(port: number, path = "/"): string {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Guest port must be an integer 1-65535, got ${String(port)}`);
+  }
+  if (typeof path !== "string" || path.includes("\0") || path.includes("\r") || path.includes("\n")) {
+    throw new Error("Guest fetch path is not a valid path");
+  }
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  let url: URL;
+  try {
+    url = new URL(`http://localhost:${port}${clean}`);
+  } catch {
+    throw new Error("Guest fetch path is not a valid path");
+  }
+  // Port 80 is the default for http and serializes as an empty port.
+  const baseline = new URL(`http://localhost:${port}/`);
+  if (url.hostname !== baseline.hostname || url.port !== baseline.port) {
+    throw new Error("Guest fetch must stay on the guest loopback");
+  }
+  return url.href;
 }
 
 export function networkNeedsPolicy(network: Extract<NetworkConfig, { mode: "wisp" }>): boolean {

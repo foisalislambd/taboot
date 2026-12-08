@@ -321,11 +321,12 @@ manual; every release after that is fully automated. Full story:
 - **Browsers**: WebAssembly **JSPI** is a hard requirement —
   Chrome/Edge 137+, Firefox 153+, Safari 27+. The boot screen checks
   and explains this instead of failing mysteriously.
-- The **in-browser boot path is not yet verified end-to-end**: the
-  same SDK calls are verified against the real guest in Node (boot,
-  exec, mounts, preview fetch, snapshot — `npm run smoke`), but the
-  first manual check in a real browser (worker boot, OPFS disk,
-  Monaco/xterm rendering) is still owed.
+- The **in-browser boot path** is checked by `npm run test:e2e`
+  (Playwright, Chromium, the built `taboot` CLI with COOP/COEP): the
+  guest boots, a shell runs, and project edits survive a reload.
+  That smoke pins guest RAM to 512 MiB; the UI default is still
+  automatic. The same SDK calls are also verified against the real
+  guest in Node (`npm run smoke`).
 - Guest CPUs are **emulated** (aarch64): interactive programs and dev
   servers feel fine; heavy compiles are slower than native.
 - **Guest-server preview** shows the fetched page through a blob URL —
@@ -343,9 +344,11 @@ npm install
 npm run fetch-distro   # downloads the Alpine image into apps/web/public/distros/
 npm run dev            # http://localhost:5173
 
-npm run typecheck      # all workspaces
+npm run typecheck      # builds @taboot/kernel, then typechecks every workspace
+                          # (mcp typechecks against kernel's built declarations)
 npm test               # kernel + CLI + wisp + MCP + script tests
 npm run build          # kernel → web → wisp → cli → mcp
+npm run test:e2e       # Playwright: boot the guest in Chromium (needs the build and the Alpine image)
 npm run smoke          # boot the real guest in Node and exercise the wrapper
 npm run test:bin       # pack all packages, install into a clean prefix, run every bin
 ```
