@@ -41,6 +41,13 @@ export interface BootOptions {
   distro: string;
   /** Guest RAM in MiB. Default: the SDK's per-device automatic size. */
   memoryMiB?: number;
+  /**
+   * Guest CPUs. Next and Vite compile on one core unless this is above 1,
+   * and a one-core compile of the Next starter does not finish inside the
+   * preview wait on a two-core CI runner. Default: the kernel's one CPU.
+   * Snapshots resume only on the same count.
+   */
+  cpus?: number;
   /** Run the kernel in a Web Worker (default true). */
   worker?: boolean;
   /**
@@ -111,6 +118,7 @@ export class TabootSession {
     const base = {
       distro: options.distro,
       memoryMiB: options.memoryMiB,
+      cpus: options.cpus,
       mounts: { [WORK_DIR]: files.fs },
       onProgress: options.onProgress,
       log: options.log,

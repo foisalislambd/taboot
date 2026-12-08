@@ -46,7 +46,7 @@ export interface TemplatePack {
   dest: string;
   /** Prepended to PATH when the pack ships executables. */
   path?: string;
-  /** `ln -sfn from to` after extract. `to` is `/work/node_modules`. */
+  /** Bind the extracted pack over `/work/node_modules`. */
   link?: { from: string; to: string };
   /**
    * Written into the guest after extract. A change makes the next Run
@@ -505,7 +505,7 @@ No npm install: this file uses only \`node:http\`.
     mainFile: "app/page.tsx",
     server: {
       command:
-        "WATCHPACK_POLLING=true NEXT_TELEMETRY_DISABLED=1 TABOOT_BASE_PATH={base} NEXT_PUBLIC_BASE_PATH={base} node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 8000",
+        "WATCHPACK_POLLING=true NEXT_TELEMETRY_DISABLED=1 TABOOT_BASE_PATH={base} NEXT_PUBLIC_BASE_PATH={base} node node_modules/next/dist/bin/next dev --turbopack -H 127.0.0.1 -p 8000",
       port: 8000,
       paths: "full",
       hmr: true,

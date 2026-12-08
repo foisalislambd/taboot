@@ -171,10 +171,19 @@ async function ensureGuestPack(
     }
   }
   if (pack.link) {
-    // A real directory (not a symlink) makes BusyBox `ln -sfn` fail with
-    // "File exists". Remove that path first; rm of a symlink does not
-    // delete the pack it points at.
-    const link = await session.execShell(`rm -rf ${pack.link.to} && ln -sfn ${pack.link.from} ${pack.link.to}`);
+    // A symlink to the pack sits outside the project. Turbopack rejects
+    // that and webpack then spends minutes compiling the starter over 9p.
+    // A recursive bind is a real directory inside /work, and it keeps the
+    // native-addon binds that were placed on the pack (a plain bind would
+    // hide them, and dlopen cannot mmap 9p). Umount before removing the
+    // path: rm of a live mount would delete the pack itself.
+    const to = pack.link.to;
+    const from = pack.link.from;
+    const link = await session.execShell(
+      `if grep -q ' ${to} ' /proc/mounts; then umount ${to} || umount -l ${to} || exit 1; fi; ` +
+        `rm -rf ${to} && mkdir -p ${to} && mount --rbind ${from} ${to}`,
+      { user: 0 },
+    );
     if (link.exitCode !== 0) {
       throw new Error((link.stderr || link.stdout || "Could not link node_modules").trim());
     }

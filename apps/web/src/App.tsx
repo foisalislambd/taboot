@@ -107,6 +107,15 @@ function loadEntered(): boolean {
   return loadJSON<unknown>("project.v1", null) != null;
 }
 
+/** CPUs for the guest. One core leaves Next's dev compile single-threaded. */
+function guestCpus(memoryMiB: number): number {
+  // The 512 MiB boot is the small smoke. Extra CPUs share the guest's
+  // memory, so that size stays on one core.
+  if (memoryMiB > 0 && memoryMiB < 1024) return 1;
+  const cores = typeof navigator === "undefined" ? 1 : navigator.hardwareConcurrency || 1;
+  return Math.max(1, Math.min(cores, 4));
+}
+
 export default function App() {
   const [phase, setPhase] = useState<Phase>("checking");
   const [hints, setHints] = useState<string[]>([]);
@@ -219,6 +228,7 @@ export default function App() {
         const booted = await TabootSession.boot({
           distro: imageUrl,
           memoryMiB: nextSettings.memoryMiB > 0 ? nextSettings.memoryMiB : undefined,
+          cpus: guestCpus(nextSettings.memoryMiB),
           persistentDisk: nextSettings.persistentDisk,
           network:
             nextSettings.networkOn && wispUrl
