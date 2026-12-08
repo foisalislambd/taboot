@@ -1,6 +1,6 @@
 {
   "bin": {
-    "taboot-mcp": "./dist/index.js"
+    "taboot-mcp": "dist/index.js"
   },
   "bugs": {
     "url": "https://github.com/foisalislambd/taboot/issues"

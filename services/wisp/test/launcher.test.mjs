@@ -59,6 +59,21 @@ test("invalid PORT exits 1", async () => {
   assert.equal(await waitForExit(child), 1);
 });
 
+test("an allowlist path containing # is loaded whole, not truncated at the hash", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "taboot-wisp-hash-"));
+  const file = path.join(dir, "allow#list.json");
+  await writeFile(file, JSON.stringify({ allow: ["registry.npmjs.org"] }));
+  const { child } = runLauncher({ PORT: "18205", TABOOT_ALLOWLIST_PATH: file });
+  try {
+    const config = await waitForHttp(18205, "/config");
+    assert.equal(config.status, 200);
+    assert.deepEqual((await config.json()).allowlist, ["registry.npmjs.org"]);
+  } finally {
+    child.kill("SIGTERM");
+    await waitForExit(child).catch(() => child.kill("SIGKILL"));
+  }
+});
+
 test("a missing allowlist file exits 1", async () => {
   const { child } = runLauncher({ PORT: "18201", TABOOT_ALLOWLIST_PATH: "/nonexistent/allowlist.json" });
   assert.equal(await waitForExit(child), 1);

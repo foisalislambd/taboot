@@ -223,8 +223,9 @@ async function main(): Promise<void> {
           // bootError is set; the tool call below reports it.
         }
       }
-      let text = await tools.execute(name, args ?? {});
-      let isError = text.startsWith("Error: ");
+      // `call` reports failure separately: a file or a program can
+      // legitimately print text that starts with "Error: ".
+      let { text, isError } = await tools.call(name, args ?? {});
       if (name === "take_snapshot" && !isError) {
         // A snapshot stops the guest. Reboot fresh so the server stays
         // usable; the snapshot bytes stay held by the tool set. A

@@ -20,7 +20,7 @@ There are two ways in.
 | `take_snapshot` | Snapshot the whole machine; returns a snapshot id. |
 | `restore_snapshot` | Reboot the guest from a snapshot (needs a host `reboot` handler — the MCP server provides one). |
 
-Each tool has a name, a human description, and a JSON Schema for its arguments. `execute(name, args)` always resolves with a string and never throws — failures come back as `Error: …`, ready to feed back to a model.
+Each tool has a name, a human description, and a JSON Schema for its arguments. `execute(name, args)` always resolves with a string and never throws — failures come back as `Error: …`, ready to feed back to a model. A successful result can start with that same prefix (the file you read, or the program's own output). Hosts that need a boolean should call `call(name, args)`, which returns `{ text, isError }`.
 
 Adapters render the same definitions for the two major tool-calling styles, with **no SDK dependency**:
 

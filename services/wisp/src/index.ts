@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * Taboot's Wisp service is a *launcher*, not a reimplementation — and
@@ -97,8 +97,11 @@ interface AllowlistFile {
 // what it means (deny-all vs allow-all), so it must never load
 // silently. TABOOT_ALLOWLIST_PATH overrides the file location (the
 // upstream receives the same path as $TABOOT_ALLOWLIST_PATH).
+// pathToFileURL, not `new URL("file://" + path)`: a `#` or `?` in the
+// filename would be parsed as a fragment or query and the file would
+// be truncated, and a relative path would be read as a URL host.
 const allowlistUrl = process.env.TABOOT_ALLOWLIST_PATH
-  ? new URL(`file://${process.env.TABOOT_ALLOWLIST_PATH}`)
+  ? pathToFileURL(process.env.TABOOT_ALLOWLIST_PATH)
   : new URL("../allowlist.json", import.meta.url);
 let allow: string[];
 try {

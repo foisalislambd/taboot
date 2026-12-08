@@ -5,6 +5,7 @@ export {
   toOpenAiTools,
   type AgentToolDefinition,
   type AgentToolOptions,
+  type AgentToolResult,
   type AgentToolSet,
   type JsonSchema,
 } from "./agent.js";

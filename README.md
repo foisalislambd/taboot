@@ -343,7 +343,8 @@ npm install
 npm run fetch-distro   # downloads the Alpine image into apps/web/public/distros/
 npm run dev            # http://localhost:5173
 
-npm run typecheck      # all workspaces
+npm run typecheck      # builds @taboot/kernel, then typechecks every workspace
+                          # (mcp typechecks against kernel's built declarations)
 npm test               # kernel + CLI + wisp + MCP + script tests
 npm run build          # kernel → web → wisp → cli → mcp
 npm run smoke          # boot the real guest in Node and exercise the wrapper
