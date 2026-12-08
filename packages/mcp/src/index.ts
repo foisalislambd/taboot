@@ -17,6 +17,7 @@ import {
   createAgentTools,
   type NetworkConfig,
 } from "@taboot/kernel";
+import { abandonAfterTimeout } from "./timeout.js";
 
 /**
  * taboot-mcp: an MCP stdio server that boots a real Linux guest
@@ -95,29 +96,11 @@ async function resolveDistro(): Promise<string> {
   return spec; // a local path or https URL, used as-is
 }
 
-/** Race a boot against the boot deadline: a stalled fetch/boot must not hang the server forever. */
-async function withBootTimeout<T>(work: Promise<T>, timeoutMs: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${what} did not finish within ${timeoutMs}ms (TABOOT_BOOT_TIMEOUT_MS)`)),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 async function main(): Promise<void> {
   const bootTimeoutMs = parseBootTimeoutMs();
   const memoryMiB = parseMemoryMiB();
   const wispUrl = parseWispUrl();
-  const distro = await withBootTimeout(resolveDistro(), bootTimeoutMs, "distro fetch");
+  const distro = await abandonAfterTimeout(resolveDistro(), bootTimeoutMs, "distro fetch");
   const network: NetworkConfig = wispUrl ? { mode: "wisp", servers: [wispUrl] } : { mode: "off" };
   const persistRaw = (process.env.TABOOT_PERSIST_DISK ?? "").trim().toLowerCase();
   const persistentDisk = persistRaw === "1" || persistRaw === "true" || persistRaw === "yes";
@@ -137,7 +120,7 @@ async function main(): Promise<void> {
     session = undefined;
     if (old) await old.stop().catch(() => undefined);
     try {
-      session = await withBootTimeout(
+      session = await abandonAfterTimeout(
         TabootSession.boot({
           distro,
           files,
@@ -150,6 +133,13 @@ async function main(): Promise<void> {
         }),
         bootTimeoutMs,
         restore ? "guest reboot from snapshot" : "guest boot",
+        (late) => {
+          // The deadline already failed this boot. If the guest comes
+          // up afterwards it is not the session anyone will use — stop
+          // it, or it leaks beside the retry.
+          log("late boot finished after the deadline; stopping it");
+          void late.stop().catch(() => undefined);
+        },
       );
       bootError = undefined;
     } catch (error) {

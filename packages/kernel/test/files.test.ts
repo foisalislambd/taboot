@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProjectFiles } from "../src/files.js";
+import { ProjectFiles, coerceProjectTree } from "../src/files.js";
 
 describe("ProjectFiles", () => {
   it("writes, reads and lists files", () => {
@@ -18,6 +18,19 @@ describe("ProjectFiles", () => {
     const copy = new ProjectFiles(tree);
     expect(copy.listFiles()).toEqual(files.listFiles());
     expect(copy.readText("dir/b.txt")).toBe("2");
+  });
+
+  it("coerceProjectTree drops escapes, non-strings and non-objects", () => {
+    expect(coerceProjectTree(null)).toEqual({});
+    expect(coerceProjectTree(["nope"])).toEqual({});
+    expect(
+      coerceProjectTree({
+        "main.py": "print(1)\n",
+        "../etc/passwd": "no",
+        "ok.txt": 1,
+        "dir/a.txt": "yes",
+      }),
+    ).toEqual({ "main.py": "print(1)\n", "dir/a.txt": "yes" });
   });
 
   it("rejects paths that escape the project", () => {

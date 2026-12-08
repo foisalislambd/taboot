@@ -211,44 +211,61 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 
 const server = createServer((req, res) => {
   void (async () => {
-    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (pathname !== "/healthz" && pathname !== "/config") {
-      res.writeHead(404, { "content-type": "text/plain" });
-      res.end(
-        "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
-          "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
-          "and terminate wss:// at your reverse proxy.\n",
-      );
+    let pathname: string;
+    try {
+      pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    } catch {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("Bad request");
       return;
     }
-    if (req.method !== "GET") {
-      res.writeHead(405, { "content-type": "text/plain", allow: "GET" });
-      res.end("Method not allowed");
-      return;
+    try {
+      if (pathname !== "/healthz" && pathname !== "/config") {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end(
+          "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
+            "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
+            "and terminate wss:// at your reverse proxy.\n",
+        );
+        return;
+      }
+      if (req.method !== "GET") {
+        res.writeHead(405, { "content-type": "text/plain", allow: "GET" });
+        res.end("Method not allowed");
+        return;
+      }
+      if (pathname === "/healthz") {
+        const configured = upstreamCmd.length > 0;
+        // Liveness, honestly: the process must be up AND — when the
+        // operator told us where the upstream listens
+        // (WISP_UPSTREAM_PORT) — actually accepting TCP connections.
+        // Without a probe port, "alive" is process existence only, and
+        // the response says so via probe: "process".
+        const reachable = configured ? await probeUpstream() : null;
+        const ok = !configured || (upstreamAlive && reachable === true);
+        res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok,
+            upstreamConfigured: configured,
+            upstreamAlive,
+            upstreamReachable: reachable,
+            probe: upstreamPort === null ? "process" : "tcp",
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ allowlist: allow }));
+    } catch (error) {
+      console.error("[taboot-wisp] request failed:", error);
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "text/plain" });
+        res.end("Internal server error");
+      } else {
+        res.destroy();
+      }
     }
-    if (pathname === "/healthz") {
-      const configured = upstreamCmd.length > 0;
-      // Liveness, honestly: the process must be up AND — when the
-      // operator told us where the upstream listens
-      // (WISP_UPSTREAM_PORT) — actually accepting TCP connections.
-      // Without a probe port, "alive" is process existence only, and
-      // the response says so via probe: "process".
-      const reachable = configured ? await probeUpstream() : null;
-      const ok = !configured || (upstreamAlive && reachable === true);
-      res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          ok,
-          upstreamConfigured: configured,
-          upstreamAlive,
-          upstreamReachable: reachable,
-          probe: upstreamPort === null ? "process" : "tcp",
-        }),
-      );
-      return;
-    }
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ allowlist: allow }));
   })();
 });
 server.listen(port, host, () => {

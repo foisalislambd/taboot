@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bootShape, networkNeedsPolicy } from "../src/session.js";
+import { bootShape, guestFetchUrl, networkNeedsPolicy } from "../src/session.js";
 
 // The disk-backend rule is the round-1 critical fix: an allowlisted
 // (policy) boot is forced inline, and an inline boot must get the
@@ -31,6 +31,17 @@ describe("bootShape: effective worker flag and disk backend", () => {
     expect(
       bootShape({ network: { mode: "wisp", servers: "wss://wisp.example/", allowlist: [] } }),
     ).toEqual({ worker: true, diskBackend: "opfs" });
+  });
+
+  it("guestFetchUrl stays on loopback and rejects retargeting", () => {
+    expect(guestFetchUrl(8000, "/")).toBe("http://localhost:8000/");
+    expect(guestFetchUrl(8000, "health")).toBe("http://localhost:8000/health");
+    expect(guestFetchUrl(8000, "@evil.example/x")).toBe("http://localhost:8000/@evil.example/x");
+    expect(guestFetchUrl(80, "/")).toBe("http://localhost/");
+    expect(() => guestFetchUrl(0, "/")).toThrow(/1-65535/);
+    expect(() => guestFetchUrl(1.5, "/")).toThrow(/1-65535/);
+    expect(() => guestFetchUrl(8000, "/\n")).toThrow(/not a valid path/);
+    expect(() => guestFetchUrl(8000, "/\0x")).toThrow(/not a valid path/);
   });
 
   it("networkNeedsPolicy matches the same rule", () => {

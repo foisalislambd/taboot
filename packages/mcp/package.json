@@ -47,7 +47,7 @@
     "build": "tsc -p tsconfig.json && chmod +x dist/index.js",
     "prepack": "npm run build",
     "start": "node dist/index.js",
-    "test": "npm run build && node test/mcp-check.mjs",
+    "test": "npm run build && node --test test/timeout.test.mjs && node test/mcp-check.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",

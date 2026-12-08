@@ -103,7 +103,9 @@ try {
   }).catch((error) => {
     throw new Error(`${error.message}\n--- taboot output ---\n${cliLog}`);
   });
+  const homeHtml = await home.text();
   check("taboot serves / with 200", home.status === 200);
+  check("served page is the built Taboot app", homeHtml.includes("Taboot"));
   check(
     "taboot sends cross-origin isolation headers",
     home.headers.get("cross-origin-opener-policy") === "same-origin" &&
@@ -182,6 +184,10 @@ try {
       "-e",
       "import * as k from '@taboot/kernel'; " +
         "if (typeof k.TabootSession !== 'function' || typeof k.ProjectFiles !== 'function' || typeof k.createAgentTools !== 'function') process.exit(1); " +
+        "if (k.guestFetchUrl(8000, '/') !== 'http://localhost:8000/') process.exit(2); " +
+        "const tree = k.coerceProjectTree({ '../x': 'no', 'a.txt': 'yes' }); " +
+        "if (tree['a.txt'] !== 'yes' || Object.hasOwn(tree, '../x')) process.exit(3); " +
+        "if (!k.isAllowedHost('registry.npmjs.org', k.DEFAULT_ALLOWLIST) || k.isAllowedHost('evil.example', k.DEFAULT_ALLOWLIST)) process.exit(4); " +
         "console.log('kernel exports ok')",
     ],
     { cwd: project },
