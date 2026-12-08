@@ -1,6 +1,6 @@
 {
   "name": "@taboot/kernel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Taboot's typed wrapper over the unkernel SDK: boot a real Linux in the browser, run programs, mount project files, preview guest servers, snapshot and restore.",
   "license": "MIT",
   "type": "module",

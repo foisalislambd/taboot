@@ -1,6 +1,6 @@
 {
   "name": "@taboot/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run Taboot locally with one command: npx @taboot/cli serves the built Taboot web app with the cross-origin isolation headers it needs.",
   "license": "MIT",
   "type": "module",

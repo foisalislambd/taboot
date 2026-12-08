@@ -1,6 +1,6 @@
 {
   "name": "taboot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Taboot — a whole Linux, booted in a browser tab. Code editor, terminal and live preview, powered by a real Linux kernel compiled to WebAssembly (unkernel). Bring your own AI: agent tools in @taboot/kernel and an MCP server in @taboot/mcp.",
   "license": "MIT",

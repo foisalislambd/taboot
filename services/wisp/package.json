@@ -1,6 +1,6 @@
 {
   "name": "@taboot/wisp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "type": "module",
   "description": "Taboot's Wisp proxy launcher: supervises an upstream Wisp server for guest networking and publishes Taboot's host allowlist for it (the launcher itself does not enforce the allowlist on traffic). Published as @taboot/wisp; CLI: taboot-wisp.",

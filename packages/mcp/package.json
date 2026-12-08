@@ -5,7 +5,7 @@
   "bugs": "https://github.com/foisalislambd/taboot/issues",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@taboot/kernel": "^0.1.0",
+    "@taboot/kernel": "^0.1.1",
     "unkernel": "0.3.0-261207-8a09fc1"
   },
   "description": "MCP stdio server that boots a Taboot Linux guest in Node and exposes the @taboot/kernel agent tools, so Claude Code / any MCP client can drive a full Linux sandbox.",
@@ -48,5 +48,5 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",
-  "version": "0.1.0"
+  "version": "0.1.1"
 }
