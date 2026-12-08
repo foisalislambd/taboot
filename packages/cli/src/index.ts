@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { createReadStream, type Stats } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { DistroStore, defaultCacheDir } from "./distro.js";
 import {
   ISOLATION_HEADERS,
   cacheControlFor,
@@ -26,20 +27,28 @@ import {
  *
  * Usage:
  *   npx @taboot/cli [--port 4173] [--host 127.0.0.1] [--root <dir>]
+ *                   [--distro <path-to-alpine.erofs>]
  *
  * The served root defaults to the web app bundled into this package
  * (the `app/` directory, filled at build/publish time from
  * apps/web/dist). In the monorepo it falls back to apps/web/dist.
+ *
+ * The bundle ships NO guest image (it is ~4 MB of every install).
+ * When the app asks for /distros/<name>.erofs and the served root has
+ * no such file, the image comes from --distro / TABOOT_DISTRO_PATH
+ * (offline), the download cache (~/.cache/taboot/distros), or a
+ * one-time download — see src/distro.ts.
  */
 
 interface CliOptions {
   port: number;
   host: string;
   root: string | null;
+  distro: string | null;
 }
 
 function parseArgs(argv: string[]): CliOptions {
-  const options: CliOptions = { port: 4173, host: "127.0.0.1", root: null };
+  const options: CliOptions = { port: 4173, host: "127.0.0.1", root: null, distro: null };
   const value = (i: number, flag: string): string => {
     const v = argv[i];
     if (v === undefined) throw new Error(`${flag} requires a value`);
@@ -58,8 +67,15 @@ function parseArgs(argv: string[]): CliOptions {
     else if (arg === "--root") {
       if (options.root !== null) throw new Error("--root given more than once");
       options.root = inlineValue ?? value(++i, "--root");
+    } else if (arg === "--distro") {
+      if (options.distro !== null) throw new Error("--distro given more than once");
+      options.distro = inlineValue ?? value(++i, "--distro");
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: taboot [--port 4173] [--host 127.0.0.1] [--root <dir>]");
+      console.log(
+        "Usage: taboot [--port 4173] [--host 127.0.0.1] [--root <dir>] [--distro <alpine.erofs>]\n" +
+          "  --distro <path>  serve this local guest image (offline); or set TABOOT_DISTRO_PATH.\n" +
+          "  Without it, the image is downloaded once into ~/.cache/taboot/distros and reused.",
+      );
       process.exit(0);
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg} (try --help)`);
@@ -208,9 +224,34 @@ async function serveFile(
   await pipeline(createReadStream(filePath), res);
 }
 
+/** This package's own version (for the pinned npm-CDN distro fallback). */
+async function ownVersion(): Promise<string | null> {
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const pkg = JSON.parse(await readFile(path.resolve(here, "../package.json"), "utf8")) as {
+      version?: unknown;
+    };
+    return typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const root = await validateRoot(options.root ? path.resolve(options.root) : await defaultRoot());
+  const distros = new DistroStore({
+    explicitPath: options.distro
+      ? path.resolve(options.distro)
+      : process.env.TABOOT_DISTRO_PATH
+        ? path.resolve(process.env.TABOOT_DISTRO_PATH)
+        : undefined,
+    cacheDir: defaultCacheDir(),
+    baseUrl: process.env.TABOOT_DISTRO_URL || undefined,
+    cliVersion: await ownVersion(),
+    log: (message) => console.log(message),
+  });
+  await distros.validateExplicit();
 
   const server = createServer((req, res) => {
     void (async () => {
@@ -264,6 +305,26 @@ async function main(): Promise<void> {
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+          // Guest images: the bundle ships none, so a /distros/*.erofs
+          // the root does not contain comes from the distro store
+          // (--distro, the cache, or a one-time download) instead of
+          // a 404 that would leave the app unable to boot.
+          const distroMatch = /^\/distros\/([a-z0-9][a-z0-9-]*\.erofs)$/.exec(decodedPath);
+          if (distroMatch?.[1]) {
+            try {
+              const file = await distros.resolve(distroMatch[1]);
+              await serveFile(res, req, file, await stat(file));
+            } catch (distroError) {
+              sendText(
+                res,
+                502,
+                `Taboot could not obtain the guest image ${distroMatch[1]}.\n${
+                  distroError instanceof Error ? distroError.message : String(distroError)
+                }`,
+              );
+            }
+            return;
+          }
           // SPA fallback only for navigation-like requests. All checks
           // run on the DECODED path: testing the raw (still-encoded)
           // path let /%61ssets/missing.js slip past the asset rule and
@@ -299,6 +360,11 @@ async function main(): Promise<void> {
   server.listen(options.port, options.host, () => {
     console.log(`Taboot is running at http://${options.host}:${options.port}/`);
     console.log(`Serving ${root} with cross-origin isolation headers.`);
+    console.log(
+      distros.explicitPath
+        ? `Guest image: ${distros.explicitPath} (--distro)`
+        : "Guest image: downloaded once into the cache on first use (or pass --distro <path> for offline use).",
+    );
   });
 }
 

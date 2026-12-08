@@ -3,14 +3,17 @@
 Where Taboot is, and what comes next. Shipped items describe what is in
 this repo today; planned items are honest intentions, not promises.
 
-## Shipped (0.1.0)
+## Shipped (0.1.x)
 
 - Monorepo: `@taboot/kernel` (SDK wrapper), `@taboot/web` (the app),
   `@taboot/wisp` (proxy launcher), `@taboot/cli` (local server),
   `@taboot/distro-alpine` (image asset package), `@taboot/mcp` (MCP
   server), CI + GitHub Pages deploy, and the
   VERSION.md-driven release pipeline (tag, GitHub Release, npm Trusted
-  Publishing, GitHub Packages).
+  Publishing, GitHub Packages) — fully automated since 0.1.1.
+- CLI distro delivery: the tarball ships no guest image; the server
+  downloads it once into a cache (or serves a local `--distro` path),
+  so installs stay small and the image has one canonical source.
 - Workspace: file tree + Monaco, real guest shell in xterm.js, Run with
   language auto-detect and streaming output, Stop.
 - Templates: Python, Node.js, Static Web.

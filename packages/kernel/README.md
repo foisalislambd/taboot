@@ -21,23 +21,39 @@ the repository owner (GitHub Packages requires the scope to match it).
 ## Quick start
 
 ```ts
-import { ProjectFiles, TabootSession, checkBrowserSupport } from "@taboot/kernel";
+import { ProjectFiles, TabootSession } from "@taboot/kernel";
 
-const support = await checkBrowserSupport();
-if (!support.ok) throw new Error(support.problems.join("; "));
+// A project, mounted into the guest at /work.
+const files = new ProjectFiles({
+  "hello.sh": "echo \"hello from $(uname -s) $(uname -m)\"\n",
+});
 
-const files = new ProjectFiles({ "main.py": "print('hello from Linux')\n" });
+// Boot a real Linux guest (in a browser tab, or in Node like here).
+// `distro` is a URL (range-requestable) or a local image path.
 const session = await TabootSession.boot({
-  distro: "/distros/alpine.erofs", // URL (range-requestable) or Node path
-  files,                            // mounted into the guest at /work
+  distro: "https://github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs",
+  files,
 });
 
-const run = await session.runFileStreaming("main.py", (stream, text) => {
-  console.log(stream, text);
+// Run a file with its language's run plan, streaming the output.
+// (Python, Node, C, Go, … work the same way once the interpreter is
+// installed in the guest — e.g. `apk add python3` with networking on.
+// In a browser, call checkBrowserSupport() first: JSPI is required.)
+const run = await session.runFileStreaming("hello.sh", (_stream, text) => {
+  process.stdout.write(text);
 });
-await run.done;
+const end = await run.done;
+console.log("exit:", end.type === "exit" ? end.code : end.type);
+
+// Or run any shell command.
+const uname = await session.exec("uname", ["-a"]);
+console.log(uname.stdout.trim());
+
 await session.stop();
 ```
+
+This example is verified: it typechecks against this package and
+runs end-to-end in Node against the real guest.
 
 ## What's inside
 
@@ -55,3 +71,9 @@ await session.stop();
   `@taboot/mcp` to serve the same tools over MCP.
 
 Full documentation: https://github.com/foisalislambd/taboot/blob/main/docs/ARCHITECTURE.md
+
+## License
+
+MIT (this wrapper). The `unkernel` SDK is MIT; the Linux kernel it
+loads is GPL-2.0-only and ships as a separate component inside the
+`unkernel` package — see the licence note at the top.

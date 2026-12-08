@@ -100,3 +100,94 @@ test("If-Range with the current strong etag honours the range (206)", async () =
   assert.equal(res.status, 206);
   assert.equal(await res.text(), "0123");
 });
+
+// --- Distro delivery (the slimmed CLI ships no image) ---------------
+// The bundle contains no distros/ at all; the server must still answer
+// /distros/alpine.erofs — from --distro, or by downloading once into
+// its cache. These spawn dedicated servers on their own ports.
+
+import { createServer } from "node:http";
+import { stat } from "node:fs/promises";
+
+const BIG_IMAGE = Buffer.alloc(1_100_000, 5);
+
+async function spawnServer(args, env, port) {
+  const proc = spawn(process.execPath, [serverPath, "--port", String(port), ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...env },
+  });
+  for (let i = 0; i < 50; i++) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/file.txt`);
+      if (res.ok) return proc;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  proc.kill("SIGKILL");
+  throw new Error("distro test server did not start");
+}
+
+test("--distro serves the image the bundle no longer ships", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "taboot-distro-flag-"));
+  const image = path.join(dir, "alpine.erofs");
+  await writeFile(image, BIG_IMAGE);
+  const proc = await spawnServer(["--root", root, "--distro", image], {}, 18174);
+  t.after(() => proc.kill("SIGKILL"));
+  const res = await fetch("http://127.0.0.1:18174/distros/alpine.erofs");
+  assert.equal(res.status, 200);
+  assert.equal((await res.arrayBuffer()).byteLength, BIG_IMAGE.length);
+  const ranged = await fetch("http://127.0.0.1:18174/distros/alpine.erofs", {
+    headers: { range: "bytes=0-99" },
+  });
+  assert.equal(ranged.status, 206);
+  assert.equal((await ranged.arrayBuffer()).byteLength, 100);
+});
+
+test("a missing image is downloaded once into the cache, then reused", async (t) => {
+  let hits = 0;
+  const mirror = createServer((req, res) => {
+    hits++;
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": BIG_IMAGE.length });
+    res.end(BIG_IMAGE);
+  });
+  await new Promise((r) => mirror.listen(0, "127.0.0.1", r));
+  t.after(() => mirror.close());
+  const mirrorPort = mirror.address().port;
+
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "taboot-distro-cache-"));
+  const proc = await spawnServer(
+    ["--root", root],
+    { TABOOT_DISTRO_URL: `http://127.0.0.1:${mirrorPort}`, TABOOT_DISTRO_CACHE_DIR: cacheDir },
+    18175,
+  );
+  t.after(() => proc.kill("SIGKILL"));
+
+  const first = await fetch("http://127.0.0.1:18175/distros/alpine.erofs");
+  assert.equal(first.status, 200);
+  assert.equal((await first.arrayBuffer()).byteLength, BIG_IMAGE.length);
+  assert.equal(hits, 1);
+  const cached = await stat(path.join(cacheDir, "alpine.erofs"));
+  assert.equal(cached.size, BIG_IMAGE.length);
+
+  const second = await fetch("http://127.0.0.1:18175/distros/alpine.erofs");
+  assert.equal(second.status, 200);
+  await second.arrayBuffer();
+  assert.equal(hits, 1, "second request is served from the cache, not re-downloaded");
+});
+
+test("an unobtainable image answers 502 with the offline hint, not a bare 404", async (t) => {
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "taboot-distro-502-"));
+  const proc = await spawnServer(
+    ["--root", root],
+    { TABOOT_DISTRO_URL: "http://127.0.0.1:1/none", TABOOT_DISTRO_CACHE_DIR: cacheDir },
+    18176,
+  );
+  t.after(() => proc.kill("SIGKILL"));
+  // debian.erofs has no npm-CDN fallback source, so the dead mirror
+  // is the only source and the failure is deterministic offline.
+  const res = await fetch("http://127.0.0.1:18176/distros/debian.erofs");
+  assert.equal(res.status, 502);
+  assert.match(await res.text(), /--distro/);
+});

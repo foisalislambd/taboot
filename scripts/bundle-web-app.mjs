@@ -8,29 +8,25 @@
  * target) and dereferences symlinks, so the published bundle is a plain
  * file tree the CLI server can serve without symlink surprises.
  *
- * The bundle MUST be bootable, deterministically, no matter who packs
- * it: the app loads its guest image from `${base}distros/alpine.erofs`
- * unless the web build baked an absolute distro URL (VITE_DISTRO_URL —
- * the release and Pages builds do). The round-3 audit found the
- * published 0.1.0 CLI tarball had been packed from a tree whose web
- * dist carried no image and no baked URL, so the served app 404'd its
- * own distro and could never boot. This script now guarantees one of:
+ * The bundle deliberately contains NO distro image: at ~4 MB it was a
+ * third of the CLI tarball, and it is identical for every install.
+ * The `distros/` directory is stripped from the copy; the `taboot`
+ * server provides /distros/<name>.erofs itself at runtime — from
+ * --distro / TABOOT_DISTRO_PATH, from its download cache, or from a
+ * one-time download (see packages/cli/src/distro.ts). Serving the
+ * bundle with a DIFFERENT static server therefore needs the image
+ * hosted under distros/ by hand (docs/HOSTING.md, option 1).
  *
- *   1. the web dist itself carries distros/alpine.erofs (dev tree
- *      after `npm run fetch-distro`) — kept as is;
- *   2. a bundled JS asset references an absolute https distro URL —
- *      the image is deliberately not bundled;
- *   3. the image is copied in from --distro (default:
- *      packages/distro-alpine/alpine.erofs, the release-fetched copy);
- *   4. otherwise the bundle FAILS LOUDLY instead of shipping an app
- *      that cannot boot.
+ * History: 0.1.0 shipped a bundle whose image depended on who packed
+ * it (present from a dev tree, absent from a clean one) and whose app
+ * then 404'd its own image; 0.1.1 made the bundle deterministically
+ * include it; the slimming in this version makes it deterministically
+ * ABSENT instead, with the server owning image delivery.
  *
  * Usage: node scripts/bundle-web-app.mjs [--from <webDistDir>]
- *        [--to <outDir>] [--distro <alpine.erofs path>]
- *        (the flags exist so the logic is testable against fixtures;
- *        scripts/bundle-web-app.test.mjs covers all four cases)
+ *        [--to <outDir>]   (flags exist for fixture tests)
  */
-import { cp, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { cp, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,30 +39,7 @@ function argValue(flag) {
 
 const dist = path.resolve(argValue("--from") ?? path.join(repoRoot, "apps", "web", "dist"));
 const target = path.resolve(argValue("--to") ?? path.join(repoRoot, "packages", "cli", "app"));
-const distroSource = path.resolve(
-  argValue("--distro") ?? path.join(repoRoot, "packages", "distro-alpine", "alpine.erofs"),
-);
-const MIN_IMAGE_BYTES = 1_000_000; // the real image is ~4 MB; a floor, not a target
 const tmp = `${target}.tmp-${process.pid}`;
-
-async function fileSize(file) {
-  const info = await stat(file).catch(() => undefined);
-  return info?.isFile() ? info.size : null;
-}
-
-/** True when any bundled JS asset references an absolute distro URL. */
-async function referencesAbsoluteDistroUrl(dir) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (await referencesAbsoluteDistroUrl(full)) return true;
-    } else if (entry.name.endsWith(".js")) {
-      const text = await readFile(full, "utf8");
-      if (/https?:\/\/[^\s"')\\]+alpine\.erofs/.test(text)) return true;
-    }
-  }
-  return false;
-}
 
 const sourceEntry = await stat(path.join(dist, "index.html")).catch((error) => {
   console.error(`bundle-web-app: cannot read ${path.join(dist, "index.html")} (${error.code ?? error.message}) — build @taboot/web first (npm run build).`);
@@ -80,42 +53,10 @@ if (!sourceEntry.isFile()) {
 await rm(tmp, { recursive: true, force: true });
 try {
   await cp(dist, tmp, { recursive: true, dereference: true });
-  // The distros placeholder must not ship: a stray 0-byte .gitkeep in
-  // the published bundle is junk.
-  await rm(path.join(tmp, "distros", ".gitkeep"), { force: true });
-
-  const bundledImage = path.join(tmp, "distros", "alpine.erofs");
-  const bundledSize = await fileSize(bundledImage);
-  if (bundledSize !== null) {
-    if (bundledSize < MIN_IMAGE_BYTES) {
-      throw new Error(
-        `the web build's distros/alpine.erofs is only ${bundledSize} bytes — that is not a real guest image. Re-fetch it: npm run fetch-distro`,
-      );
-    }
-    console.log(`bundle-web-app: distro image bundled from the web build (${bundledSize} bytes)`);
-  } else if (await referencesAbsoluteDistroUrl(tmp)) {
-    console.log("bundle-web-app: the web build loads its distro image from an absolute URL; no image bundled");
-  } else {
-    const sourceSize = await fileSize(distroSource);
-    if (sourceSize === null || sourceSize < MIN_IMAGE_BYTES) {
-      throw new Error(
-        "REFUSING to bundle an app that cannot boot: the web build carries no distros/alpine.erofs and references " +
-          `no absolute distro URL, and no usable image was found at ${distroSource}. Fix one of: run ` +
-          "`npm run fetch-distro` before building the web app, build the web app with VITE_DISTRO_URL set, or fetch " +
-          "the release image first (`node scripts/fetch-distro.mjs --dir packages/distro-alpine`).",
-      );
-    }
-    await mkdir(path.join(tmp, "distros"), { recursive: true });
-    await cp(distroSource, bundledImage);
-    // Carry the checksum manifest along when the source has one, so
-    // the bundled image stays verifiable.
-    const checksums = path.join(path.dirname(distroSource), "CHECKSUMS");
-    if ((await fileSize(checksums)) !== null) {
-      await cp(checksums, path.join(tmp, "distros", "CHECKSUMS"));
-    }
-    console.log(`bundle-web-app: distro image bundled from ${distroSource} (${sourceSize} bytes)`);
-  }
-
+  // No image ships in the bundle (see header): drop the whole distros
+  // directory, including the .gitkeep placeholder and any image a dev
+  // tree's web build carried.
+  await rm(path.join(tmp, "distros"), { recursive: true, force: true });
   const copied = await stat(path.join(tmp, "index.html"));
   if (!copied.isFile()) throw new Error("copied index.html is not a file");
   await rm(target, { recursive: true, force: true });
@@ -124,4 +65,4 @@ try {
   await rm(tmp, { recursive: true, force: true });
   throw error;
 }
-console.log(`bundle-web-app: copied ${dist} -> ${target}`);
+console.log(`bundle-web-app: copied ${dist} -> ${target} (no distro image; the taboot server provides it at runtime)`);

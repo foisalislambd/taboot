@@ -2,162 +2,385 @@
 
 ### A whole Linux, booted in a browser tab.
 
-Taboot is a web platform that runs a **real Linux kernel** — compiled to
-WebAssembly by the [`unkernel`](https://github.com/pithings/unkernel)
-project — inside a browser tab, and wraps it in a friendly coding
-workspace: a file editor, a real terminal, one-click runs in any
-language, and a live preview. **No server-side
-compute**: the machine that runs your code is the one in front of you.
+[![CI](https://github.com/foisalislambd/taboot/actions/workflows/ci.yml/badge.svg)](https://github.com/foisalislambd/taboot/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/foisalislambd/taboot)](https://github.com/foisalislambd/taboot/releases)
+[![npm: @taboot/kernel](https://img.shields.io/npm/v/@taboot/kernel)](https://www.npmjs.com/package/@taboot/kernel)
+[![License: MIT](https://img.shields.io/github/license/foisalislambd/taboot)](LICENSE)
 
-> **Status:** 0.1.0 — a working prototype. See
-> [Known limits](#known-limits-honest-version) before you rely on it.
+Taboot runs a **real Linux kernel** — compiled to WebAssembly by the
+[`unkernel`](https://github.com/pithings/unkernel) project — inside a
+browser tab, and wraps it in a complete coding workspace: a Monaco
+editor, a real terminal, one-click runs, live preview, snapshots, and
+agent tools for your own AI. There is **no server-side compute**: the
+machine that runs your code is the one in front of you. The Alpine
+guest image is ~4 MB, the kernel boots in seconds, the guest is a
+genuine aarch64 Linux (not a simulation), and everything — editor,
+terminal, your files, the guest disk — lives on your device.
 
-## Why
+**Try it:** [foisalislambd.github.io/taboot](https://foisalislambd.github.io/taboot/)
+· **Run it locally:** `npx @taboot/cli`
+· **Embed it:** `npm install @taboot/kernel`
+· **Give your AI a Linux:** `claude mcp add taboot -- npx -y @taboot/mcp`
 
-- **Zero setup.** Open the page, get a Linux shell in about a second.
-  No accounts, no containers to provision, nothing to install.
-- **Real Linux, not a simulation.** A genuine kernel boots; guest
-  programs are unmodified aarch64 binaries. `apk add python3`, `pip`,
-  `npm install` — it is a computer, not a demo. (Installing packages
-  needs guest networking via a Wisp proxy — see below.)
-- **Private by architecture.** Your code runs on your device. Project
-  files and the guest disk live in your browser's storage.
-- **Every language.** Python, Node.js, shell, C, Go, Rust, Ruby, PHP —
-  anything the guest's package manager carries.
+## Table of contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Packages](#packages)
+- [Quick start](#quick-start)
+- [Configuration reference](#configuration-reference)
+- [Hosting & deployment](#hosting--deployment)
+- [Releases & publishing](#releases--publishing)
+- [Browser support & honest limits](#browser-support--honest-limits)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License & third-party](#license--third-party)
 
 ## Features
 
-- **Boot screen** with a real browser-support check (WebAssembly JSPI)
-  and a friendly explanation when a browser is too old.
-- **Workspace**: file tree + Monaco editor; your project is mounted in
-  the guest at `/work`, and guest-side writes show up in the editor.
-- **Terminal**: an xterm.js pane attached to a real guest login shell.
-- **Run button**: auto-detects the file's language, streams output live,
-  with a Stop button. Compile-and-run for C and Rust.
-- **Templates**: Python, Node.js and Static Web starters, one click.
-- **Preview**: serve a dev server *inside the guest* and see it in the
-  page; static sites preview instantly from the files (no server).
-- **Persistence**: the guest disk (installed packages, home dir)
-  survives reloads via OPFS/IndexedDB; project files are kept on-device;
-  whole-machine **snapshots** can be saved to a file and restored.
-- **Bring your own AI**: Taboot ships no built-in AI. Instead,
-  `@taboot/kernel` exposes agent tools (files, shell, dev-server
-  checks, snapshots) with OpenAI and Anthropic adapters, and
-  `@taboot/mcp` serves the same tools over MCP — plug in any model or
-  agent you like. See [docs/AI.md](docs/AI.md).
-- **Networking (optional)**: guest internet through a Wisp proxy,
-  limited by default to package registries and common dev hosts.
-- **Settings**: distro (Alpine/Debian), guest memory, networking,
-  persistent disk toggle, disk reset.
+**The guest**
+
+- **Real Linux in a tab** — a genuine Linux 7.x kernel (WebAssembly)
+  booting an Alpine or Debian 13 userland of unmodified aarch64
+  binaries. `apk add python3`, `pip install`, `npm install` — it is a
+  computer, not a demo. (Package installs need guest networking, below.)
+- **Every language** the distro package manager carries — Python,
+  Node.js, shell, C, Go, Rust, Ruby, PHP and more. Run plans are built
+  in for Python/Node/shell/C/Go/Rust/Ruby/PHP, including
+  compile-and-run for C and Rust; the images also carry `node`/`npm`/
+  `bun`/`uv` shims that fetch the real tool on first use.
+
+**The workspace**
+
+- **Monaco editor + file tree** — your project is mounted in the guest
+  at `/work`; guest-side writes show up in the editor, editor writes
+  are instantly in the guest.
+- **Real terminal** — an xterm.js pane attached to a guest login shell
+  (a real pty, not a command box).
+- **Run / Stop** — language auto-detection (extension, then shebang),
+  output streamed live, a Stop button that actually stops (SIGTERM,
+  then SIGKILL for programs that trap it).
+- **Live preview, two ways** — run a dev server *inside the guest* and
+  see its page (fetched through the guest's loopback), or preview a
+  static `index.html` project instantly from the files themselves.
+- **Templates** — Python, Node.js and Static Web starters, one click.
+- **Persistence** — the guest disk (installed packages, home dir)
+  survives reloads in OPFS/IndexedDB; project files are kept
+  on-device; whole-machine **snapshots** can be saved to a file and
+  restored later.
+- **Settings** — distro (Alpine/Debian), guest memory (automatic,
+  512 MiB, 1 GiB, 2 GiB), networking on/off + Wisp endpoint,
+  persistent-disk toggle, disk reset.
+- **Boot screen with a real support check** — WebAssembly JSPI is
+  detected up front, with a plain-language explanation when a browser
+  is too old.
+
+**Bring your own AI** — Taboot ships **no built-in AI** and holds no
+API keys. Instead:
+
+- `@taboot/kernel` exposes **nine agent tools** bound to a live
+  session — `list_files`, `read_file`, `write_file`, `delete_file`,
+  `run_command`, `run_file`, `fetch_guest`, `take_snapshot`,
+  `restore_snapshot` — with dependency-free adapters for OpenAI
+  function calling and Anthropic tool use. See [docs/AI.md](docs/AI.md).
+- `@taboot/mcp` serves the same tools over the Model Context
+  Protocol, so Claude Code (or any MCP client) gets a full Linux
+  sandbox.
+
+**Networking (optional)**
+
+- Guest internet runs over the **Wisp** protocol through
+  `@taboot/wisp`, a launcher + allowlist bundle for an upstream Wisp
+  server. Taboot's allowlist limits guests to package registries and
+  common dev hosts, enforced in the page by the kernel wrapper's
+  `policyBackend`.
+- With networking off, everything else works fully offline.
+
+**Privacy & offline**
+
+- Your code runs **on your device**; there is no Taboot server to send
+  it to. Project files and the guest disk live in your browser's
+  storage (or, for the CLI, on your disk).
+- After the first load, the app and the guest image are cached (by
+  the browser, or on disk by the CLI), so repeat visits work offline;
+  the guest itself never needs the network except for package
+  installs.
 
 ## Architecture
 
-```
-browser tab
-├─ @taboot/web        React + Vite UI (editor, terminal, preview)
-├─ @taboot/kernel     typed wrapper: sessions, project files, run plans,
-│                     allowlists, snapshots, preview helpers, agent tools
-├─ @taboot/mcp        MCP stdio server: the agent tools over MCP (Node)
-└─ unkernel (npm)     Linux kernel → WebAssembly + TS SDK
-        guest: Alpine/Debian • disk: distro image + OPFS data disk
-               network: Wisp proxy • preview: vm.fetch to guest loopback
+```mermaid
+flowchart TB
+    subgraph Browser["Browser tab"]
+        Web["@taboot/web — React UI<br/>Monaco editor · xterm terminal · preview"]
+        Kernel["@taboot/kernel — typed wrapper<br/>sessions · project files · run plans<br/>network allowlist · agent tools"]
+        Guest["unkernel guest<br/>real Linux kernel (Wasm)<br/>Alpine / Debian aarch64 userland"]
+        Web --> Kernel
+        Kernel --> Guest
+    end
+    subgraph Host["Optional host-side pieces"]
+        Wisp["@taboot/wisp<br/>Wisp proxy launcher + allowlist"]
+        Assets["GitHub Releases (distros-v1) / npm CDN<br/>guest distro images"]
+    end
+    Guest <-.->|"Wisp WebSocket — guest internet, allowlisted"| Wisp
+    Browser <-.->|"distro image, HTTP Range download"| Assets
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The web app, the kernel wrapper and the guest all run in the tab.
+`@taboot/mcp` reuses the same wrapper in Node (no browser) to serve
+the agent tools over MCP, and `@taboot/cli` serves the built web app
+locally with the cross-origin-isolation headers and Range support the
+guest needs. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Packages
+
+Five packages are published to npm (and mirrored to GitHub Packages
+under the repo owner's scope); the web app is the deployed site and
+stays private. Sizes are the measured npm tarballs.
+
+| Package | What it is | Size | Install |
+|---|---|---|---|
+| [`@taboot/kernel`](packages/kernel) | Typed TypeScript wrapper over the `unkernel` SDK: sessions, project files, run plans, allowlists, snapshots, agent tools | ~27 KB | `npm install @taboot/kernel` |
+| [`@taboot/mcp`](packages/mcp) | MCP stdio server (`taboot-mcp`): boots a guest in Node and serves the agent tools to any MCP client | ~5 KB | `npx -y @taboot/mcp` |
+| [`@taboot/cli`](packages/cli) | Local server (`taboot`): serves Taboot with COOP/COEP headers + Range support; downloads the guest image once and caches it | ~7.4 MB | `npx @taboot/cli` |
+| [`@taboot/wisp`](services/wisp) | Wisp proxy launcher (`taboot-wisp`) + host allowlist for guest networking | ~5 KB | `npm install -g @taboot/wisp` |
+| [`@taboot/distro-alpine`](packages/distro-alpine) | The Alpine guest image (`alpine.erofs`) as an npm asset package, for CDN loading | ~3.98 MB | `npm install @taboot/distro-alpine` |
+| `@taboot/web` (private) | The Vite + React app — the deployed site | — | — |
 
 ## Quick start
 
-Requirements: Node 24+ and a browser with WebAssembly
-JSPI — Chrome/Edge 137+, Firefox 153+, or Safari 27+.
+### 1. Just use the website
+
+Open **[foisalislambd.github.io/taboot](https://foisalislambd.github.io/taboot/)**
+in a JSPI-capable browser (Chrome/Edge 137+, Firefox 153+, Safari
+27+). The guest boots in the tab; nothing to install, no account.
+
+### 2. Run it locally
+
+```sh
+npx @taboot/cli
+# → Taboot is running at http://127.0.0.1:4173/
+```
+
+The first run downloads the ~4 MB Alpine image once into
+`~/.cache/taboot/distros/` and reuses it after that. Fully offline
+instead: `npx @taboot/cli --distro /path/to/alpine.erofs` (or set
+`TABOOT_DISTRO_PATH`). Options: `--port`, `--host`, `--root <dir>`
+to serve your own build of the app.
+
+### 3. Embed @taboot/kernel in your own project
+
+```sh
+npm install @taboot/kernel
+```
+
+```ts
+import { ProjectFiles, TabootSession } from "@taboot/kernel";
+
+// A project, mounted into the guest at /work.
+const files = new ProjectFiles({
+  "hello.sh": "echo \"hello from $(uname -s) $(uname -m)\"\n",
+});
+
+// Boot a real Linux guest (in a browser tab, or in Node like here).
+// `distro` is a URL (range-requestable) or a local image path.
+const session = await TabootSession.boot({
+  distro: "https://github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs",
+  files,
+});
+
+// Run a file with its language's run plan, streaming the output.
+// (Python, Node, C, Go, … work the same way once the interpreter is
+// installed in the guest — e.g. `apk add python3` with networking on.)
+const run = await session.runFileStreaming("hello.sh", (_stream, text) => {
+  process.stdout.write(text);
+});
+const end = await run.done;
+console.log("exit:", end.type === "exit" ? end.code : end.type);
+
+// Or run any shell command.
+const uname = await session.exec("uname", ["-a"]);
+console.log(uname.stdout.trim());
+
+await session.stop();
+```
+
+This example is verified: it typechecks against the published
+package and runs end-to-end in Node. Full API tour:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
+agent tools: [docs/AI.md](docs/AI.md).
+
+### 4. Give your AI a Linux (MCP)
+
+Claude Code:
+
+```sh
+claude mcp add taboot -- npx -y @taboot/mcp
+```
+
+Any MCP client (JSON config):
+
+```json
+{
+  "mcpServers": {
+    "taboot": {
+      "command": "npx",
+      "args": ["-y", "@taboot/mcp"],
+      "env": { "TABOOT_DISTRO": "alpine" }
+    }
+  }
+}
+```
+
+The model gets the nine agent tools (files, shell, dev-server
+checks, snapshots) inside a real guest. Configuration is by
+environment — see the reference below and
+[packages/mcp](packages/mcp).
+
+## Configuration reference
+
+Only what actually exists in the code:
+
+**`taboot` (CLI)** — flags and environment
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `--port <n>` | `4173` | Listen port |
+| `--host <addr>` | `127.0.0.1` | Listen address |
+| `--root <dir>` | bundled app | Serve a different build of the web app |
+| `--distro <path>` / `TABOOT_DISTRO_PATH` | — | Local guest image to serve (offline use); validated at startup |
+| `TABOOT_DISTRO_URL` | distros-v1 release base | Base URL the images are downloaded from |
+| `TABOOT_DISTRO_CACHE_DIR` | `~/.cache/taboot/distros` | Where downloaded images are cached |
+
+**`taboot-mcp` (MCP server)** — environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TABOOT_DISTRO` | `alpine` | `alpine`/`debian` to fetch that image, or a local path / https URL to an `.erofs` |
+| `TABOOT_MEMORY_MB` | SDK default | Guest RAM in MiB, integer 128–16384 |
+| `TABOOT_WISP_URL` | — | `ws://`/`wss://` Wisp endpoint for guest networking (unset = no network) |
+| `TABOOT_PERSIST_DISK` | off | `1`/`true`/`yes` asks for a persistent data disk (degrades loudly in Node — the SDK's data disks are browser stores) |
+| `TABOOT_BOOT_TIMEOUT_MS` | `180000` | Boot/reboot deadline in ms (integer ≥ 1000) |
+
+**`taboot-wisp` (Wisp launcher)** — environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` / `HOST` | `8080` / `127.0.0.1` | Where `/healthz` and `/config` are served |
+| `WISP_UPSTREAM_CMD` | — | The upstream Wisp server command to spawn and supervise |
+| `WISP_UPSTREAM_PORT` | — | Upstream's listen port; `/healthz` TCP-probes it for real liveness |
+| `TABOOT_ALLOWLIST_PATH` | bundled `allowlist.json` | Override the host allowlist file |
+
+**Web app build** — `VITE_*` variables baked in at build time:
+`VITE_DISTRO_URL`, `VITE_DEBIAN_URL` (guest image locations),
+`VITE_WISP_URL` (default Wisp endpoint), `VITE_BASE` (URL base path),
+`VITE_COI=1` (service-worker isolation build, for hosts without
+header control — the GitHub Pages build).
+
+## Hosting & deployment
+
+**Primary: GitHub Pages + GitHub Releases.**
+`.github/workflows/pages.yml` deploys the site on every push to
+`main`; the distro images live as Release assets (tag `distros-v1`),
+never in git, and because Pages cannot set COOP/COEP headers, the
+Pages build registers a small service worker that adds the isolation
+headers (coi-serviceworker technique).
+**Alternative: Cloudflare Pages** (or any static host that can set
+real headers — no service worker needed). The `taboot` CLI is the
+zero-config local option. Full guide: [docs/HOSTING.md](docs/HOSTING.md).
+
+## Releases & publishing
+
+`VERSION.md` is the only place the version lives. Push a higher
+version to `main` and `.github/workflows/release.yml`:
+
+1. syncs the version into every `package.json` + the lockfile and
+   commits that,
+2. verifies (typecheck, all tests, build),
+3. publishes the five packages to **npm via Trusted Publishing
+   (OIDC — there is no `NPM_TOKEN` anywhere)** and to GitHub Packages
+   under the repo owner's scope,
+4. creates the `vX.Y.Z` tag and a GitHub Release with the web zip +
+   npm tarballs.
+
+Same/lower version → the run finishes green and does nothing.
+Re-runs converge: per-registry existence checks publish only what is
+missing, and the Release is created last.
+
+**Trusted Publisher values** (npmjs.com → package → Settings →
+Trusted Publisher → GitHub Actions), one entry per package:
+organization/user = the GitHub repo owner (`foisalislambd`),
+repository = `taboot`, workflow filename = `release.yml`,
+environment = *(empty)*. A package must exist before a trusted
+publisher can be attached, so a brand-new package's first publish is
+manual; every release after that is fully automated. Full story:
+[docs/PUBLISHING.md](docs/PUBLISHING.md).
+
+## Browser support & honest limits
+
+- **Browsers**: WebAssembly **JSPI** is a hard requirement —
+  Chrome/Edge 137+, Firefox 153+, Safari 27+. The boot screen checks
+  and explains this instead of failing mysteriously.
+- The **in-browser boot path is not yet verified end-to-end**: the
+  same SDK calls are verified against the real guest in Node (boot,
+  exec, mounts, preview fetch, snapshot — `npm run smoke`), but the
+  first manual check in a real browser (worker boot, OPFS disk,
+  Monaco/xterm rendering) is still owed.
+- Guest CPUs are **emulated** (aarch64): interactive programs and dev
+  servers feel fine; heavy compiles are slower than native.
+- **Guest-server preview** shows the fetched page through a blob URL —
+  sub-resources are not proxied yet (static preview is exact). A
+  service-worker preview proxy is on the roadmap.
+- **Guest internet needs a Wisp server you deploy**; offline work
+  needs none.
+- The base Alpine image is minimal: extra languages/tools are one
+  `apk add` away (with networking on).
+
+## Development
 
 ```sh
 npm install
 npm run fetch-distro   # downloads the Alpine image into apps/web/public/distros/
 npm run dev            # http://localhost:5173
+
+npm run typecheck      # all workspaces
+npm test               # kernel + CLI + wisp + MCP + script tests
+npm run build          # kernel → web → wisp → cli → mcp
+npm run smoke          # boot the real guest in Node and exercise the wrapper
+npm run test:bin       # pack all packages, install into a clean prefix, run every bin
 ```
-
-The distro image can also come from a URL — GitHub Release assets, or
-the npm CDN (the Alpine image is published as `@taboot/distro-alpine`):
-
-```sh
-VITE_DISTRO_URL=https://github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs npm run dev
-VITE_DISTRO_URL=https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.0/alpine.erofs npm run dev
-```
-
-Once the packages are published, the fastest local run is simply:
-
-```sh
-npx @taboot/cli   # serves Taboot at http://127.0.0.1:4173 with the right headers
-```
-
-## Monorepo layout
 
 | Path | What |
 |---|---|
-| `apps/web` | `@taboot/web` — the Vite + React app (private; it is the deployed site) |
+| `apps/web` | `@taboot/web` — the Vite + React app (private; the deployed site) |
 | `packages/kernel` | `@taboot/kernel` — the published SDK wrapper |
-| `packages/mcp` | `@taboot/mcp` — `taboot-mcp`: the agent tools over MCP for bring-your-own-AI clients |
-| `packages/cli` | `@taboot/cli` — `npx @taboot/cli`: serve Taboot locally with the right headers |
-| `packages/distro-alpine` | `@taboot/distro-alpine` — the Alpine image as an npm asset package |
+| `packages/mcp` | `@taboot/mcp` — `taboot-mcp`, the agent tools over MCP |
+| `packages/cli` | `@taboot/cli` — `taboot`, the local server |
+| `packages/distro-alpine` | `@taboot/distro-alpine` — the Alpine image as an npm asset |
 | `services/wisp` | `@taboot/wisp` — the Wisp proxy launcher + allowlist |
-| `scripts/` | `fetch-distro.mjs` (images / release assets), `check-release.mjs` (release decision), `smoke-node.mjs` (Node smoke test) |
-| `docs/` | Architecture, hosting, publishing, roadmap |
+| `scripts/` | `fetch-distro.mjs`, `check-release.mjs`, `bundle-web-app.mjs`, `smoke-node.mjs`, `bin-smoke.mjs` |
+| `docs/` | Architecture, hosting, publishing, AI, roadmap |
 | `VERSION.md` | The single source of truth for the release version |
 
-## Development
+## Roadmap
 
-```sh
-npm run typecheck   # all workspaces
-npm test            # kernel (vitest) + CLI + wisp + MCP + release-logic tests
-npm run build       # kernel → web → wisp → cli → mcp
-npm run smoke       # boot the real guest in Node and exercise the wrapper
-```
+[docs/ROADMAP.md](docs/ROADMAP.md) — shipped state and what's next
+(service-worker preview proxy, git-in-guest, share links, more
+first-run language helpers), with the known limits stated plainly.
 
-## Hosting
+## Contributing
 
-**Primary: GitHub Pages + GitHub Releases** — `.github/workflows/pages.yml`
-deploys the site on every push to `main`; the distro images live as
-Release assets (`distros-v1`), and because Pages cannot set COOP/COEP
-headers, the Pages build registers a small service worker
-(coi-serviceworker technique) that adds the isolation headers.
-**Alternative: Cloudflare Pages** with real headers and no service
-worker. Full guide: [docs/HOSTING.md](docs/HOSTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: Node 24+,
+licence hygiene (never copy kernel/unkernel code — the SDK is an
+external dependency), no fake features, TypeScript strict, tests for
+pure logic, `npm run typecheck && npm test && npm run build` before
+pushing.
 
-## Releases & publishing
+## License & third-party
 
-`VERSION.md` is the only place the version lives. Push a higher version
-to `main` and the release workflow tags `vX.Y.Z`, creates a GitHub
-Release with the web zip + npm tarballs, publishes the five public
-packages (`@taboot/kernel`, `@taboot/wisp`, `@taboot/cli`,
-`@taboot/distro-alpine`, `@taboot/mcp`) to npm via **Trusted Publishing (OIDC, no
-token)** and to
-GitHub Packages under the repo owner's scope. Same/lower version → no
-release. The one-time npm setup is in
-[docs/PUBLISHING.md](docs/PUBLISHING.md).
-
-## Known limits (honest version)
-
-- The in-browser boot path is **not yet verified end-to-end**: the same
-  SDK calls are verified against the real guest in Node (boot, exec,
-  mounts, preview fetch, snapshot — `npm run smoke`), but the first
-  manual check in a real browser (worker boot, OPFS disk, Monaco/xterm
-  rendering, the AI loop against a live endpoint) is still pending.
-  See docs/ARCHITECTURE.md.
-- Browsers without JSPI cannot boot the guest at all (see Quick start).
-- Guest CPUs are emulated (aarch64): heavy compiles are slower than
-  native; interactive programs and dev servers feel fine.
-- Guest-server preview currently shows the fetched page through a blob
-  URL — sub-resources are not proxied yet (static preview is exact).
-  A service-worker preview proxy is on the roadmap.
-- Guest internet needs a Wisp server you deploy; offline work needs
-  none.
-- The kernel is GPL-2.0 (Linux) and ships as a separate component
-  inside the `unkernel` package; Taboot's own code is MIT. See
-  [THIRD-PARTY.md](THIRD-PARTY.md).
-
-## Licence
-
-Taboot's own code is MIT — see [LICENSE](LICENSE). Third-party
-components (the unkernel SDK and kernel, distro images, the
-coi-serviceworker technique) keep their own licences — see
+Taboot's own code is **MIT** — see [LICENSE](LICENSE). The
+`unkernel` SDK is MIT; the **Linux kernel it loads is GPL-2.0-only**
+and ships as a separate component inside the `unkernel` package —
+Taboot contains no kernel code and does not relicense it. The distro
+images keep their own licences. Full breakdown:
 [THIRD-PARTY.md](THIRD-PARTY.md).
