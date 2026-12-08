@@ -3,8 +3,8 @@ import { runPlanFor } from "../src/language.js";
 import { TEMPLATES, templateById } from "../src/templates.js";
 
 describe("templates", () => {
-  it("ships python, node and static templates", () => {
-    expect(TEMPLATES.map((t) => t.id)).toEqual(["python", "node", "static"]);
+  it("ships the offline samples", () => {
+    expect(TEMPLATES.map((t) => t.id)).toEqual(["python", "javascript", "lua", "shell", "awk", "static"]);
   });
 
   it("every template contains its main file", () => {
@@ -13,16 +13,27 @@ describe("templates", () => {
     }
   });
 
-  it("runnable templates have a run plan for their main file", () => {
-    expect(runPlanFor(`/work/${templateById("python")!.mainFile}`)).not.toBeNull();
-    expect(runPlanFor(`/work/${templateById("node")!.mainFile}`)).not.toBeNull();
+  it("runnable templates have a run plan or an explicit command", () => {
+    for (const t of TEMPLATES) {
+      if (t.id === "static") {
+        expect(runPlanFor(`/work/${t.mainFile}`)).toBeNull();
+        continue;
+      }
+      const planned = t.run ?? runPlanFor(`/work/${t.mainFile}`);
+      expect(planned, t.id).toBeTruthy();
+    }
   });
 
-  it("the node template's server matches its package.json and port", () => {
-    const node = templateById("node")!;
-    expect(node.server?.port).toBe(8000);
-    expect(node.files["index.js"]).toContain("8000");
-    expect(node.files["package.json"]).toContain('"start"');
+  it("bundled runtimes name a same-origin asset", () => {
+    for (const t of TEMPLATES) {
+      if (!t.runtime) continue;
+      expect(t.runtime.bin).toMatch(/^[a-z0-9]+$/);
+      expect(t.runtime.asset).toMatch(/^[a-z0-9]+$/);
+    }
+    expect(templateById("python")!.runtime?.bin).toBe("python3");
+    expect(templateById("javascript")!.run).toContain("qjs");
+    expect(templateById("shell")!.runtime).toBeUndefined();
+    expect(templateById("awk")!.runtime).toBeUndefined();
   });
 
   it("the static template references files that exist", () => {

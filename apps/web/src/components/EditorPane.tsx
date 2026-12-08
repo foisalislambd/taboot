@@ -10,12 +10,18 @@ self.MonacoEnvironment = {
 interface Props {
   path: string | null;
   content: string;
+  /**
+   * Bumped when files change outside the editor (sample reset, guest
+   * write). Typing does not bump it, so this is what tells the editor
+   * to reload a file whose text matches the last rendered prop.
+   */
+  filesVersion: number;
   /** All current project paths, so models of deleted files are disposed. */
   paths: string[];
   onChange: (path: string, content: string) => void;
 }
 
-export default function EditorPane({ path, content, paths, onChange }: Props) {
+export default function EditorPane({ path, content, filesVersion, paths, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const pathRef = useRef<string | null>(null);
@@ -74,7 +80,7 @@ export default function EditorPane({ path, content, paths, onChange }: Props) {
       suppressRef.current = false;
     }
     editor.setModel(model);
-  }, [path, content]);
+  }, [path, content, filesVersion]);
 
   // Dispose models whose files were deleted, so they (and their undo
   // stacks) do not accumulate for the life of the page.

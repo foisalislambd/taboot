@@ -1,0 +1,20 @@
+The files in this directory are static aarch64-linux-musl interpreters.
+The web demo fetches one when you press Run and copies it into the
+guest. They are not part of Taboot's source licence grant; each keeps
+the MIT licence of its upstream project.
+
+python3 — MicroPython 1.24.1 (unix port, VARIANT=minimal, no floating point)
+  https://github.com/micropython/micropython
+  Copyright (c) Damien P. George and contributors. MIT License.
+  https://github.com/micropython/micropython/blob/master/LICENSE
+
+qjs — QuickJS 2024-01-13
+  https://bellard.org/quickjs/
+  Copyright (c) 2017-2024 Fabrice Bellard and Charlie Gordon. MIT License.
+  https://github.com/quickjs-ng/quickjs/blob/master/LICENSE
+  (This binary is built from Fabrice Bellard's quickjs-2024-01-13 release.)
+
+lua — Lua 5.4.7
+  https://www.lua.org/
+  Copyright (c) 1994-2024 Lua.org, PUC-Rio. MIT License.
+  https://www.lua.org/license.html

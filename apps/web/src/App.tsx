@@ -2,15 +2,23 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ProjectFiles,
   TEMPLATES,
+  WORK_DIR,
   coerceProjectTree,
   TabootSession,
   checkBrowserSupport,
   detectLanguage,
   isRunnable,
+  normalizeProjectPath,
+  planForShebang,
   resetPersistentDisk,
+  runPlanFor,
+  shellPlan,
+  shellQuote,
   supportHints,
   templateById,
+  withPathPrefix,
   type ProjectTemplate,
+  type RunPlan,
   type StreamingRun,
 } from "@taboot/kernel";
 import BootScreen, { type BootPhase } from "./components/BootScreen";
@@ -19,9 +27,29 @@ import FileTree from "./components/FileTree";
 import OutputPane from "./components/OutputPane";
 import PreviewPane from "./components/PreviewPane";
 import SettingsPanel from "./components/SettingsPanel";
+import SampleBar from "./components/SampleBar";
 import TerminalPane from "./components/TerminalPane";
 import { defaultWispUrl, distroUrl } from "./config";
+import { RUNTIME_BIN_DIR, ensureGuestRuntime } from "./lib/runtimes";
 import { loadJSON, loadSettings, saveJSON, type TabootSettings } from "./lib/storage";
+
+function planForRun(template: ProjectTemplate | null, projectPath: string, files: ProjectFiles): RunPlan {
+  const guestPath = `${WORK_DIR}${normalizeProjectPath(projectPath)}`;
+  let plan: RunPlan | null = null;
+  // A sample's custom command applies to its main file. Other files
+  // in the project (a second script the user added) use the language plan.
+  if (template?.run && template.mainFile === projectPath) {
+    plan = shellPlan(template.run.replaceAll("{file}", shellQuote(guestPath)));
+  }
+  if (!plan) plan = runPlanFor(guestPath);
+  if (!plan) {
+    const content = files.readText(projectPath);
+    const firstLine = content?.split("\n", 1)[0] ?? "";
+    plan = planForShebang(firstLine, guestPath);
+  }
+  if (!plan) throw new Error(`Don't know how to run ${projectPath}`);
+  return plan;
+}
 
 type Phase = BootPhase | "ready";
 type RightTab = "preview" | "settings";
@@ -56,9 +84,14 @@ export default function App() {
 
   const [fileList, setFileList] = useState<string[]>(() => files.listFiles());
   const [filesVersion, setFilesVersion] = useState(0);
-  const [templateId, setTemplateId] = useState<string | null>(() =>
-    loadJSON<string | null>("template.v1", null),
-  );
+  const [templateId, setTemplateId] = useState<string | null>(() => {
+    const saved = loadJSON<string | null>("template.v1", null);
+    if (saved) return saved;
+    // First visit: the files above are the Python sample, so Reset
+    // knows which sample to restore. A project saved by an older
+    // build has no template id and must not be labelled as Python.
+    return loadJSON<unknown>("project.v1", null) == null ? "python" : null;
+  });
   const [activeFile, setActiveFile] = useState<string | null>(() => {
     const list = files.listFiles();
     return list.includes("main.py") ? "main.py" : (list[0] ?? null);
@@ -183,10 +216,11 @@ export default function App() {
     };
   }, [session, refreshFiles]);
 
-  const applyTemplate = (template: ProjectTemplate) => {
+  const applyTemplate = (template: ProjectTemplate, opts?: { skipConfirm?: boolean }) => {
     if (
+      !opts?.skipConfirm &&
       fileList.length > 0 &&
-      !window.confirm(`Replace the current project with the ${template.name} template? Your files will be replaced.`)
+      !window.confirm(`Replace the current project with the ${template.name} sample? Your files will be replaced.`)
     ) {
       return;
     }
@@ -237,7 +271,16 @@ export default function App() {
     setExitInfo(null);
     setRunning(true);
     try {
-      const streaming = await current.runFileStreaming(activeFile, (_stream, text) => {
+      const template = templateId ? (templateById(templateId) ?? null) : null;
+      let bundled = false;
+      if (template?.runtime) {
+        bundled = await ensureGuestRuntime(current, files, template.runtime, (line) => {
+          if (runRef.current === handle) setOutput((prev) => [...prev.slice(-400), line]);
+        });
+      }
+      if (handle.cancelled) return;
+      const plan = planForRun(template, activeFile, files);
+      const streaming = await current.runPlanStreaming(bundled ? withPathPrefix(plan, RUNTIME_BIN_DIR) : plan, (_stream, text) => {
         if (runRef.current === handle) setOutput((prev) => [...prev.slice(-400), text]);
       });
       handle.streaming = streaming;
@@ -337,14 +380,7 @@ export default function App() {
           <span className="status-dot" title="Guest running" />
           <span className="distro-label">{settings.distro} guest</span>
         </div>
-        <div className="templates">
-          <span className="templates-label">New project:</span>
-          {TEMPLATES.map((t) => (
-            <button key={t.id} type="button" onClick={() => applyTemplate(t)} title={t.description}>
-              {t.name}
-            </button>
-          ))}
-        </div>
+        <SampleBar templates={TEMPLATES} activeId={templateId} onPick={applyTemplate} />
       </header>
 
       {notice && (
@@ -372,6 +408,18 @@ export default function App() {
             <span className="current-file">{activeFile ?? "No file selected"}</span>
             {activeLanguage && <span className="lang-label">{activeLanguage.label}</span>}
             <span className="toolbar-spacer" />
+            <button
+              type="button"
+              disabled={!template}
+              title={template ? `Restore the ${template.name} sample` : "Open a sample first"}
+              onClick={() => {
+                if (!template) return;
+                if (!window.confirm(`Reset the ${template.name} sample? Your edits will be replaced.`)) return;
+                applyTemplate(template, { skipConfirm: true });
+              }}
+            >
+              Reset sample
+            </button>
             {running ? (
               <button type="button" className="danger" onClick={stopRun}>
                 ■ Stop
@@ -385,6 +433,7 @@ export default function App() {
           <EditorPane
             path={activeFile}
             content={activeFile ? (files.readText(activeFile) ?? "") : ""}
+            filesVersion={filesVersion}
             paths={fileList}
             onChange={(path, content) => {
               files.writeText(path, content);

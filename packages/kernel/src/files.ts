@@ -68,8 +68,10 @@ export class ProjectFiles {
     const walk = (dir: string): void => {
       for (const entry of this.fs.readdir(dir)) {
         const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
-        if (entry.type === "dir") walk(child);
-        else if (entry.type === "file") out.push(child.slice(1));
+        if (entry.type === "dir") {
+          // Runtime binaries staged for the guest are not project files.
+          if (entry.name !== ".taboot") walk(child);
+        } else if (entry.type === "file") out.push(child.slice(1));
       }
     };
     walk("/");

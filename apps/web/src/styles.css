@@ -93,8 +93,20 @@ label.check input { width: auto; }
 .brand { display: flex; align-items: center; gap: 0.55rem; }
 .status-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--accent-2); }
 .distro-label { color: var(--muted); font-size: 0.85rem; }
-.templates { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-.templates-label { color: var(--muted); font-size: 0.85rem; }
+.samples { display: flex; align-items: center; gap: 0.55rem; min-width: 0; flex: 1; }
+.samples-label { color: var(--muted); font-size: 0.85rem; flex: none; }
+.sample-row { display: flex; gap: 0.35rem; overflow-x: auto; padding-bottom: 0.1rem; }
+.sample {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  white-space: nowrap; padding: 0.3rem 0.6rem 0.3rem 0.3rem;
+}
+.sample.active { border-color: var(--accent); background: #1a2748; }
+.sample-mark {
+  display: inline-grid; place-items: center;
+  min-width: 1.7rem; height: 1.45rem; padding: 0 0.25rem;
+  border-radius: 0.35rem; background: #243056; color: var(--accent-2);
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em;
+}
 
 .layout {
   display: grid; flex: 1; min-height: 0;

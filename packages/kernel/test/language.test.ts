@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectLanguage, fileExtension, isRunnable, planForShebang, runPlanFor } from "../src/language.js";
+import { detectLanguage, fileExtension, isRunnable, planForShebang, runPlanFor, shellPlan, withPathPrefix } from "../src/language.js";
 
 describe("detectLanguage", () => {
   it("detects common languages by extension", () => {
@@ -7,6 +7,8 @@ describe("detectLanguage", () => {
     expect(detectLanguage("src/index.js").id).toBe("node");
     expect(detectLanguage("app.ts").id).toBe("typescript");
     expect(detectLanguage("main.go").id).toBe("go");
+    expect(detectLanguage("main.lua").id).toBe("lua");
+    expect(detectLanguage("freq.awk").id).toBe("awk");
     expect(detectLanguage("lib.rs").id).toBe("rust");
     expect(detectLanguage("index.html").id).toBe("static");
   });
@@ -43,6 +45,22 @@ describe("runPlanFor", () => {
     const rs = runPlanFor("/work/main.rs");
     expect(rs?.kind).toBe("shell");
     if (rs?.kind === "shell") expect(rs.command).toContain("rustc '/work/main.rs'");
+  });
+
+  it("runs lua and awk", () => {
+    expect(runPlanFor("/work/main.lua")).toMatchObject({ kind: "exec", file: "lua" });
+    expect(runPlanFor("/work/freq.awk")).toMatchObject({ kind: "exec", file: "awk", args: ["-f", "/work/freq.awk"] });
+  });
+
+  it("withPathPrefix keeps $PATH expandable and quotes arguments", () => {
+    const prefixed = withPathPrefix(runPlanFor("/work/freq.awk")!, "/tmp/taboot-bin");
+    expect(prefixed).toEqual({
+      kind: "shell",
+      command: `PATH="/tmp/taboot-bin:$PATH" awk '-f' '/work/freq.awk'`,
+      label: "awk -f /work/freq.awk",
+    });
+    const custom = withPathPrefix(shellPlan("qjs '/work/main.js'"), "/tmp/taboot-bin");
+    expect(custom.kind === "shell" && custom.command.startsWith('PATH="/tmp/taboot-bin:$PATH" qjs ')).toBe(true);
   });
 
   it("returns null for non-runnable files", () => {

@@ -117,3 +117,72 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
   expect(unexpected, `console errors:\n${unexpected.join("\n")}\n404s:\n${missing.join("\n")}`).toEqual([]);
   expect(missing, `404s:\n${missing.join("\n")}`).toEqual([]);
 });
+
+test("each sample loads and the runnable ones print their marker", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "taboot.settings.v1",
+      JSON.stringify({
+        memoryMiB: 512,
+        distro: "alpine",
+        networkOn: false,
+        wispUrl: "",
+        persistentDisk: true,
+      }),
+    );
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+
+  await page.goto("/");
+  await expect(page.locator(".status-dot")).toBeVisible({ timeout: 150_000 });
+
+  const output = page.locator(".output-body");
+  const run = page.getByRole("button", { name: /Run$/ });
+
+  await run.click();
+  await expect(output).toContainText("python-ok", { timeout: 90_000 });
+  await expect(output).toContainText("count 15");
+  await shot(page, "06-python.png");
+
+  const editor = page.locator(".monaco-editor");
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n# reset-me\n");
+  await expect(page.locator(".view-lines")).toContainText("reset-me");
+  await page.getByRole("button", { name: "Reset sample" }).click();
+  await expect(page.locator(".view-lines")).not.toContainText("reset-me");
+  await expect(page.locator(".view-lines")).toContainText("python-ok");
+
+  await page.getByRole("button", { name: /Lua$/ }).click();
+  await expect(page.getByRole("button", { name: "main.lua", exact: true })).toBeVisible();
+  await run.click();
+  await expect(output).toContainText("lua-ok", { timeout: 90_000 });
+  await shot(page, "07-lua.png");
+
+  await page.getByRole("button", { name: /JavaScript$/ }).click();
+  await expect(page.getByRole("button", { name: "main.js", exact: true })).toBeVisible();
+  await run.click();
+  await expect(output).toContainText("js-ok", { timeout: 90_000 });
+  await shot(page, "08-javascript.png");
+
+  await page.getByRole("button", { name: /Shell$/ }).click();
+  await expect(page.getByRole("button", { name: "primes.sh", exact: true })).toBeVisible();
+  await run.click();
+  await expect(output).toContainText("shell-ok", { timeout: 30_000 });
+  await expect(output).toContainText("sum-of-squares 2870");
+
+  await page.getByRole("button", { name: /Awk$/ }).click();
+  await expect(page.getByRole("button", { name: "freq.awk", exact: true })).toBeVisible();
+  await run.click();
+  await expect(output).toContainText("awk-ok", { timeout: 30_000 });
+  await expect(output).toContainText("the 2");
+  await shot(page, "09-awk.png");
+
+  await page.getByRole("button", { name: /Static Web$/ }).click();
+  await expect(page.getByRole("button", { name: "index.html", exact: true })).toBeVisible();
+  await expect(run).toBeDisabled();
+  const preview = page.frameLocator('iframe[title="Project preview"]');
+  await expect(preview.locator("body")).toContainText(/./, { timeout: 15_000 });
+  await shot(page, "10-static.png");
+});

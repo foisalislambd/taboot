@@ -25,6 +25,7 @@ terminal, your files, the guest disk — lives on your device.
 ## Table of contents
 
 - [Features](#features)
+- [Samples](#samples)
 - [Architecture](#architecture)
 - [Packages](#packages)
 - [Quick start](#quick-start)
@@ -64,7 +65,8 @@ terminal, your files, the guest disk — lives on your device.
 - **Live preview, two ways** — run a dev server *inside the guest* and
   see its page (fetched through the guest's loopback), or preview a
   static `index.html` project instantly from the files themselves.
-- **Templates** — Python, Node.js and Static Web starters, one click.
+- **Samples** — Python, JavaScript, Lua, Shell, Awk, and Static Web.
+  Pick one in the bar, press Run. See [Samples](#samples).
 - **Persistence** — the guest disk (installed packages, home dir)
   survives reloads in OPFS/IndexedDB; project files are kept
   on-device; whole-machine **snapshots** can be saved to a file and
@@ -106,6 +108,48 @@ API keys. Instead:
   the browser, or on disk by the CLI), so repeat visits work offline;
   the guest itself never needs the network except for package
   installs.
+
+## Samples
+
+The [live demo](https://foisalislambd.github.io/taboot/) opens on a
+sample picker. Choosing one loads its files into `/work`. **Reset
+sample** puts that sample back. The first Run of Python, JavaScript,
+or Lua fetches a small static aarch64 binary from the same site
+(about 200 KB, 750 KB, and 300 KB) and copies it into the guest.
+Nothing in that path needs guest networking, and the binaries are
+not inside the JavaScript bundle — the page loads them only when
+you press Run.
+
+| Sample | What it does | How Run works |
+| --- | --- | --- |
+| Python | Sieve of Eratosthenes | Bundled [MicroPython](https://micropython.org/) as `python3`. Integer-only build (no floats). If the guest already has `python3` (`apk add python3` with a Wisp proxy), that interpreter is used instead. |
+| JavaScript | The same sieve | Bundled [QuickJS](https://bellard.org/quickjs/). Not Node: no `require`, npm, or HTTP server. |
+| Lua | The same sieve | Bundled Lua 5.4. |
+| Shell | Sum of squares, then primes | BusyBox `sh`, already in the Alpine image. |
+| Awk | Word counts | BusyBox `awk`, already in the image. |
+| Static Web | A small HTML page | Nothing to run. The preview pane renders the files directly. |
+
+Press Run on a sample and the output starts with `python-ok`,
+`js-ok`, `lua-ok`, `shell-ok`, or `awk-ok`.
+
+**Not in the picker**, because the GitHub Pages demo cannot run them.
+The page has no Wisp proxy (browsers cannot open the raw TCP that
+`apk` needs, and the public Wisp servers reject this origin), and
+Alpine's package mirrors do not send the CORS headers a page fetch
+would need. Shipping the toolchains themselves would add tens of
+megabytes to every visit:
+
+- **Node.js and TypeScript** — the aarch64 musl Node tarball is about
+  60 MB, and the download host does not allow the page to fetch it.
+  TypeScript's Run plan is Node with type stripping, so it needs Node.
+- **C and C++** — the image has no compiler.
+- **Go, Rust, Java, Ruby, PHP, Perl** — compilers and interpreters
+  that are tens of megabytes, or that come only from `apk`.
+
+Those run plans still exist. With guest networking pointed at a Wisp
+proxy that allows this origin, the terminal can `apk add` them and
+Run will use the installed tools. `bash` is not a separate sample:
+the image's shell is BusyBox ash, which is what the Shell sample runs.
 
 ## Architecture
 
@@ -385,5 +429,7 @@ Taboot's own code is **MIT** — see [LICENSE](LICENSE). The
 `unkernel` SDK is MIT; the **Linux kernel it loads is GPL-2.0-only**
 and ships as a separate component inside the `unkernel` package —
 Taboot contains no kernel code and does not relicense it. The distro
-images keep their own licences. Full breakdown:
+images keep their own licences. The demo's bundled interpreters
+(MicroPython, QuickJS, Lua, all MIT) are credited in
+`apps/web/public/runtimes/NOTICE`. Full breakdown:
 [THIRD-PARTY.md](THIRD-PARTY.md).

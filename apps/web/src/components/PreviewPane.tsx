@@ -151,8 +151,8 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
     return (
       <div className="preview">
         <p className="pane-note">
-          This project has nothing to preview yet. Apply the <strong>Node.js</strong> template to serve a
-          page from inside the guest, or the <strong>Static Web</strong> template for an instant preview.
+          This project has nothing to preview yet. Open the <strong>Static Web</strong> sample
+          for an instant preview, or add an <code>index.html</code>.
         </p>
       </div>
     );

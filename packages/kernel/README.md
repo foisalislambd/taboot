@@ -61,9 +61,9 @@ runs end-to-end in Node against the real guest.
   `fetchGuest` preview requests, snapshots, persistent OPFS/IndexedDB
   data disk, Wisp networking with a host allowlist (`policyBackend`).
 - `ProjectFiles` — the `MemoryFs`-backed project mounted at `/work`.
-- Pure helpers: `detectLanguage`, `runPlanFor` (python/node/shell/C/Go/
-  Rust/Ruby/PHP), `TEMPLATES` (starter projects), `isAllowedHost`,
-  `inlineStaticSite` (serverless static previews).
+- Pure helpers: `detectLanguage`, `runPlanFor` (python/node/shell/lua/awk/C/Go/
+  Rust/Ruby/PHP), `TEMPLATES` (Python, JavaScript, Lua, Shell, Awk, Static Web),
+  `isAllowedHost`, `inlineStaticSite` (serverless static previews).
 - Agent tools: `createAgentTools(session)` — framework-neutral tools
   (file CRUD, `run_command`, `run_file`, `fetch_guest`, snapshots)
   with `toOpenAiTools` / `toAnthropicTools` adapters. Taboot ships no
