@@ -15,7 +15,9 @@ import {
   shellPlan,
   shellQuote,
   supportHints,
+  assessDependencies,
   detectProject,
+  ensureDevBase,
   templateById,
   type ProjectTemplate,
   type RunPlan,
@@ -311,13 +313,15 @@ export default function App() {
     refreshFiles();
   };
 
-  const openImported = (tree: Record<string, string>, label: string) => {
-    const detected = detectProject(Object.keys(tree), tree["package.json"]);
+  const openImported = (tree: Record<string, string>, label: string, skipped = 0) => {
+    const adapted = ensureDevBase(tree);
+    const detected = detectProject(Object.keys(adapted.files), adapted.files["package.json"]);
     const matched = detected.kind === "unknown" ? null : (templateById(detected.kind) ?? null);
+    const report = assessDependencies(detected.kind, adapted.files["package.json"]);
     stopRun();
     runRef.current = null;
     setRunning(false);
-    files.replaceAll(tree);
+    files.replaceAll(adapted.files);
     setTemplateId(matched?.id ?? null);
     saveJSON("template.v1", matched?.id ?? null);
     setEntered(true);
@@ -334,7 +338,12 @@ export default function App() {
     setSide("explorer");
     setDirty(new Set());
     refreshFiles();
-    setNotice(`Imported ${label} as ${detected.label}. ${matched?.server ? "Run starts its dev server from the prebuilt pack." : "Run uses the guest for that language."}`);
+    const skippedNote = skipped > 0 ? `Skipped ${skipped} files (too large, binary, or unreadable).` : "";
+    setNotice(
+      [`Imported ${label} as ${detected.label}.`, report.guidance, ...adapted.notes, skippedNote]
+        .filter((part) => part.length > 0)
+        .join(" "),
+    );
   };
 
   const newFile = (dir?: string) => {
@@ -616,8 +625,7 @@ export default function App() {
           setNotice("Importing from GitHub…");
           void importGithub(url, token, setNotice)
             .then((result) => {
-              openImported(result.files, result.label);
-              if (result.truncated.length) setNotice(`Skipped ${result.truncated.length} files (binary or unreadable).`);
+              openImported(result.files, result.label, result.truncated.length);
             })
             .catch((importError) => setNotice(importError instanceof Error ? importError.message : String(importError)));
         }}

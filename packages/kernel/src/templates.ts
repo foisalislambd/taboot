@@ -5,10 +5,22 @@
 import { STARTER_FILES } from "./starterFiles.generated.js";
 
 export interface TemplateServer {
-  /** Shell command (run with `sh -lc` in the guest, cwd = the server root). */
+  /**
+   * Shell command (run with `sh -lc` in the guest, cwd = the server root).
+   * `{base}` is the preview path without a trailing slash, for example
+   * `/taboot/__guest__/8000`.
+   */
   command: string;
   /** TCP port the server listens on inside the guest. */
   port: number;
+  /**
+   * `full`: the server is configured with `{base}` and receives the browser
+   * path unchanged (Vite, Next). `strip`: the server serves `/` and the
+   * proxy removes the preview prefix (Express, Node).
+   */
+  paths?: "full" | "strip";
+  /** The dev server pushes file changes. Otherwise the preview reloads. */
+  hmr?: boolean;
 }
 
 /**
@@ -330,7 +342,7 @@ Press **Run**. The first time, Taboot loads the Node.js binary
     group: "web",
     description: "A small HTTP server using only Node's built-in http module. Run serves it and the preview shows the page.",
     mainFile: "server.js",
-    server: { command: "node server.js", port: 8000 },
+    server: { command: "node server.js", port: 8000, paths: "strip" },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     files: {
       "server.js": `const http = require("node:http");
@@ -376,7 +388,7 @@ No npm install: this file uses only \`node:http\`.
     group: "web",
     description: "The official express-generator app. Prebuilt modules, so the guest never runs npm install. The preview is the Express welcome page.",
     mainFile: "views/index.ejs",
-    server: { command: "PORT=8000 node ./bin/www", port: 8000 },
+    server: { command: "PORT=8000 node ./bin/www", port: 8000, paths: "strip" },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -393,9 +405,14 @@ No npm install: this file uses only \`node:http\`.
     name: "Vite",
     mark: "Vite",
     group: "web",
-    description: "The official Vite vanilla starter. The counter runs in the preview. Saving a file reloads the page.",
+    description: "The official Vite vanilla starter. The counter runs in the preview, and edits hot-update.",
     mainFile: "src/main.js",
-    server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
+    server: {
+      command: "TABOOT_BASE={base}/ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort",
+      port: 8000,
+      paths: "full",
+      hmr: true,
+    },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -414,7 +431,12 @@ No npm install: this file uses only \`node:http\`.
     group: "web",
     description: "The official Vite React starter, including the counter. JSX is transformed in the guest.",
     mainFile: "src/App.jsx",
-    server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
+    server: {
+      command: "TABOOT_BASE={base}/ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort",
+      port: 8000,
+      paths: "full",
+      hmr: true,
+    },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -433,7 +455,12 @@ No npm install: this file uses only \`node:http\`.
     group: "web",
     description: "The official Vite Vue starter, including the counter.",
     mainFile: "src/App.vue",
-    server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
+    server: {
+      command: "TABOOT_BASE={base}/ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort",
+      port: 8000,
+      paths: "full",
+      hmr: true,
+    },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -452,7 +479,12 @@ No npm install: this file uses only \`node:http\`.
     group: "web",
     description: "The official Vite Svelte starter, including the counter.",
     mainFile: "src/App.svelte",
-    server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
+    server: {
+      command: "TABOOT_BASE={base}/ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort",
+      port: 8000,
+      paths: "full",
+      hmr: true,
+    },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -469,11 +501,14 @@ No npm install: this file uses only \`node:http\`.
     name: "Next.js",
     mark: "Next",
     group: "web",
-    description: "The official create-next-app starter (App Router, TypeScript, Tailwind). An API button calls a real route.",
+    description: "The official create-next-app starter (App Router, TypeScript, Tailwind). The Next client hydrates, and an API route answers.",
     mainFile: "app/page.tsx",
     server: {
-      command: "WATCHPACK_POLLING=true NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 8000",
+      command:
+        "WATCHPACK_POLLING=true NEXT_TELEMETRY_DISABLED=1 TABOOT_BASE_PATH={base} NEXT_PUBLIC_BASE_PATH={base} node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 8000",
       port: 8000,
+      paths: "full",
+      hmr: true,
     },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [

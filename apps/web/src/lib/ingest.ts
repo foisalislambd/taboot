@@ -1,8 +1,9 @@
 import { stripSingleRoot, unzip } from "./zip";
+import { MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FILES, MAX_IMPORT_TOTAL_BYTES, MAX_ZIP_BYTES } from "./limits";
 
-const MAX_FILES = 200;
-const MAX_FILE_BYTES = 200_000;
-const MAX_TOTAL_BYTES = 1_500_000;
+const MAX_FILES = MAX_IMPORT_FILES;
+const MAX_FILE_BYTES = MAX_IMPORT_FILE_BYTES;
+const MAX_TOTAL_BYTES = MAX_IMPORT_TOTAL_BYTES;
 const SKIP = /(^|\/)(node_modules|\.git|dist|\.next|coverage)(\/|$)/;
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -47,7 +48,7 @@ export async function ingestFileList(list: FileList | File[]): Promise<Record<st
 
 /** Read one zip archive into project files, stripping a single root folder. */
 export async function ingestZip(file: File): Promise<Record<string, string>> {
-  if (file.size > 8_000_000) throw new Error("Zip files are limited to 8 MB.");
+  if (file.size > MAX_ZIP_BYTES) throw new Error(`Zip files are limited to ${MAX_ZIP_BYTES / 1_000_000} MB.`);
   const entries = stripSingleRoot(await unzip(new Uint8Array(await file.arrayBuffer())));
   const files: Record<string, string> = {};
   let total = 0;

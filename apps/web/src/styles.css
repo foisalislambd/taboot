@@ -109,7 +109,7 @@ label.check input { width: auto; }
   padding: 0.4rem 0.8rem; background: #3a2b12; color: #f2c979;
   border-bottom: 1px solid var(--border); font-size: 0.85rem;
 }
-.notice span { flex: 1; }
+.notice span { flex: 1; line-height: 1.4; }
 .logo { display: grid; place-items: center; }
 .titlebar {
   height: 2.2rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;

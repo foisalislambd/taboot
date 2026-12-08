@@ -2,13 +2,14 @@ import { createKernel, decodeSnapshot, encodeSnapshot } from "unkernel";
 import type {
   BootProgress,
   ExecResult,
+  GuestSocket,
   KernelHandle,
   KernelSnapshot,
   NetSpec,
   Pty,
   Subprocess,
 } from "unkernel";
-export type { ExecResult, Pty, Subprocess } from "unkernel";
+export type { ExecResult, GuestSocket, Pty, Subprocess } from "unkernel";
 import { ProjectFiles, normalizeProjectPath } from "./files.js";
 import { planForShebang, runPlanFor, type RunPlan } from "./language.js";
 import { buildWispBackend, DEFAULT_ALLOWLIST } from "./network.js";
@@ -307,6 +308,14 @@ export class TabootSession {
    */
   async fetchGuest(port: number, path = "/", init?: RequestInit): Promise<Response> {
     return this.vm.fetch(guestFetchUrl(port, path), init);
+  }
+
+  /**
+   * TCP connection to a server on the guest's loopback. The preview uses
+   * this to carry a WebSocket handshake the browser cannot open itself.
+   */
+  connectGuest(port: number): Promise<GuestSocket> {
+    return this.vm.connect(port, { timeout: 15_000 });
   }
 
   /**

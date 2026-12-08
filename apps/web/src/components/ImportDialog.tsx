@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { IMPORT_LIMIT_NOTE } from "../lib/limits";
 
 interface Props {
   open: boolean;
@@ -34,8 +35,7 @@ export default function ImportDialog({ open, onClose, onGithub, onFiles }: Props
           <input type="password" value={token} autoComplete="off" onChange={(event) => setToken(event.target.value)} placeholder="optional" />
         </label>
         <p className="pane-note">
-          Public repos load through the GitHub API. Limit: 200 files and about 1.5 MB, skipping node_modules, .git, dist, and .next.
-          A branch or folder can be a /tree/branch/folder URL.
+          Public repos load through the GitHub API. A branch or folder can be a /tree/branch/folder URL. {IMPORT_LIMIT_NOTE}
         </p>
         <div className="import-actions">
           <button type="submit" className="primary">Import from GitHub</button>

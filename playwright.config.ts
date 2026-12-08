@@ -1,5 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// TABOOT_PAGES=1 serves a VITE_BASE=/taboot/ build from /tmp/taboot-pages-root/taboot,
+// the same shape as GitHub Pages. The default serves the CLI bundle at /.
+const pages = process.env.TABOOT_PAGES === "1";
+const origin = pages ? "http://127.0.0.1:4173/taboot" : "http://127.0.0.1:4173";
+
 /**
  * Boots the built Taboot app through the `taboot` CLI (COOP/COEP and
  * Range) and checks the guest in Chromium. Not part of `npm test`: it
@@ -20,15 +25,16 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: `${origin}/`,
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   webServer: {
-    command:
-      "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --distro packages/distro-alpine/alpine.erofs",
-    url: "http://127.0.0.1:4173",
+    command: pages
+      ? "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --root /tmp/taboot-pages-root --distro packages/distro-alpine/alpine.erofs"
+      : "node packages/cli/dist/index.js --port 4173 --host 127.0.0.1 --distro packages/distro-alpine/alpine.erofs",
+    url: `${origin}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },

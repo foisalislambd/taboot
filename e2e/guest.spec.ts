@@ -277,11 +277,21 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   await shot(page, "12-vite-edited.png");
 
   await runStarter(/official Vite React/);
-  await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
+  await expect(page.locator('iframe[title="Project preview"]')).toHaveAttribute("src", /__guest__\/8000/, { timeout: 180_000 });
+  await expect(preview.getByRole("button", { name: /count is 0/i })).toBeVisible({ timeout: 180_000 });
   await shot(page, "12b-vite-react.png");
-  await preview.getByRole("button", { name: /Count is 0/ }).click();
-  await expect(preview.getByRole("button", { name: /Count is 1/ })).toBeVisible();
+  await preview.getByRole("button", { name: /count is 0/i }).click();
+  await expect(preview.getByRole("button", { name: /count is 1/i })).toBeVisible();
   await shot(page, "12b-vite-react-clicked.png");
+  await page.evaluate(() => {
+    const hook = window as Window & { __tabootGetEditor?: () => string; __tabootSetEditor?: (value: string) => void };
+    const current = hook.__tabootGetEditor?.() ?? "";
+    if (!current.includes(">Get started<")) throw new Error(`editor is not the React starter: ${current.slice(0, 120)}`);
+    hook.__tabootSetEditor?.(current.replace(">Get started<", ">Get started live<"));
+  });
+  await expect(preview.getByRole("heading", { name: "Get started live" })).toBeVisible({ timeout: 30_000 });
+  await expect(preview.getByRole("button", { name: /count is 1/i })).toBeVisible();
+  await shot(page, "12b-vite-react-hmr.png");
 
   await runStarter(/official Vite Vue/);
   await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
@@ -303,10 +313,16 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
 
   await runStarter(/create-next-app/);
   await expect(preview.getByText("Get started by editing")).toBeVisible({ timeout: 360_000 });
-  await shot(page, "13-next.png");
   await expect(preview.getByRole("img", { name: "Next.js logo" })).toBeVisible();
-  await preview.getByRole("button", { name: "Count is 0" }).click();
-  await expect(preview.getByRole("button", { name: /Count is 1|next-ok/ })).toBeVisible({ timeout: 20_000 });
+  await shot(page, "13-next.png");
+  await preview.getByRole("button", { name: "Stay 0" }).click();
+  await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
+  await preview.getByRole("link", { name: "About this starter" }).click();
+  await expect(preview.getByRole("heading", { name: "About this starter" })).toBeVisible({ timeout: 60_000 });
+  await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
+  await shot(page, "13-next-nav.png");
+  await preview.getByRole("button", { name: "Ask the API" }).click();
+  await expect(preview.getByRole("button", { name: "next-ok" })).toBeVisible({ timeout: 60_000 });
   await shot(page, "13-next-api.png");
 
   await page.getByRole("button", { name: "Templates", exact: true }).click();
