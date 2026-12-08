@@ -157,6 +157,16 @@ describe("executor", () => {
     expect(files.listFiles()).not.toContain("d2/f.txt");
   });
 
+  it("deletes an EMPTY directory (invisible to readText/listFiles)", async () => {
+    const { tools, files } = setup();
+    await tools.execute("write_file", { path: "empty/.keep", content: "" });
+    files.remove("empty/.keep");
+    expect(files.listFiles().some((f) => f.startsWith("empty/"))).toBe(false);
+    expect(files.exists("empty")).toBe(true);
+    expect(await tools.execute("delete_file", { path: "empty" })).toBe("Deleted empty.");
+    expect(files.exists("empty")).toBe(false);
+  });
+
   it("maps a guest-absolute /work path onto the project file", async () => {
     const { tools, files } = setup();
     expect(await tools.execute("write_file", { path: "/work/from-guest.py", content: "z" })).toBe(

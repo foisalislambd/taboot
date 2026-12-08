@@ -196,7 +196,11 @@ jobs:
             if npm view "@$OWNER/$NAME@$VERSION" version --registry https://npm.pkg.github.com >/dev/null 2>&1; then
               echo "@$OWNER/$NAME@$VERSION is already on GitHub Packages; skipping."
             else
-              npm publish --access public
+              # --ignore-scripts: the packages carry prepack build hooks
+              # that need the workspace around them (tsc, the web-app
+              # bundle script). This tmp copy is a lone package dir; it
+              # must publish the already-built artifacts verbatim.
+              npm publish --access public --ignore-scripts
             fi
             cd "$GITHUB_WORKSPACE"
           }

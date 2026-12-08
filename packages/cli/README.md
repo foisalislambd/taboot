@@ -36,9 +36,15 @@ npm CDN — see the repo's `docs/HOSTING.md`); if you self-host the image
 under the served root's `distros/` directory it is served with Range
 support by this server too.
 
-One packaging note: a tarball packed from a developer tree may bundle
-the locally fetched distro image (it sits in `apps/web/dist/distros/`
-after `npm run fetch-distro`), while release tarballs — packed from a
-clean checkout — do not, and rely on the distro URL baked into the web
-build instead. Same version, slightly different bundle contents; the
-app behaves the same either way.
+One packaging guarantee: the bundled app is always bootable. The
+bundle step (`scripts/bundle-web-app.mjs`) ships the distro image
+inside the package whenever the web build would load it same-origin
+(from the web build itself, or copied in from
+`packages/distro-alpine/`), and omits it only when the web build was
+made with an absolute distro URL baked in (`VITE_DISTRO_URL`, as the
+release and Pages builds are). If neither an image nor a baked URL is
+available, the bundle — and therefore any pack or publish — fails
+loudly instead of shipping an app that cannot boot. (The 0.1.0
+tarball, packed by hand from a clean checkout, shipped with neither
+and its app 404'd the image; the guarantee and its regression tests
+exist so that cannot happen again.)

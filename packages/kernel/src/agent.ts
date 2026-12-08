@@ -1,5 +1,4 @@
 import type { ProjectFiles } from "./files.js";
-import { normalizeProjectPath } from "./files.js";
 import type { StreamingRun, TabootSession } from "./session.js";
 
 /**
@@ -332,11 +331,12 @@ export function createAgentTools(
         const path = stringArg(args, "path");
         // Existence is checked against the NORMALIZED path: spellings
         // like "./dir", "/dir" or "dir//" name the same directory, and
-        // the raw-string prefix check used to miss all of them.
-        const normalized = normalizeProjectPath(path);
-        const isFile = files().readText(path) !== undefined;
-        const isDir = files().listFiles().some((f) => `/${f}`.startsWith(`${normalized}/`));
-        if (!isFile && !isDir) return `Error: no such file: ${path}`;
+        // the raw-string prefix check used to miss all of them. The fs
+        // check also sees EMPTY directories, which neither readText
+        // nor listFiles can (both only see files) — an earlier version
+        // built isDir from listFiles prefixes and reported an existing
+        // empty directory as "no such file".
+        if (!files().exists(path)) return `Error: no such file: ${path}`;
         files().remove(path);
         return `Deleted ${path}.`;
       }
