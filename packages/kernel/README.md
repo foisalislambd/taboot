@@ -48,5 +48,10 @@ await session.stop();
 - Pure helpers: `detectLanguage`, `runPlanFor` (python/node/shell/C/Go/
   Rust/Ruby/PHP), `TEMPLATES` (starter projects), `isAllowedHost`,
   `inlineStaticSite` (serverless static previews).
+- Agent tools: `createAgentTools(session)` — framework-neutral tools
+  (file CRUD, `run_command`, `run_file`, `fetch_guest`, snapshots)
+  with `toOpenAiTools` / `toAnthropicTools` adapters. Taboot ships no
+  built-in AI; bring your own — see the repo's `docs/AI.md`, or use
+  `@taboot/mcp` to serve the same tools over MCP.
 
 Full documentation: https://github.com/foisalislambd/taboot/blob/main/docs/ARCHITECTURE.md

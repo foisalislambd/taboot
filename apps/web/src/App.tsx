@@ -13,7 +13,6 @@ import {
   type StreamingRun,
 } from "@taboot/kernel";
 import BootScreen, { type BootPhase } from "./components/BootScreen";
-import AiPanel from "./components/AiPanel";
 import EditorPane from "./components/EditorPane";
 import FileTree from "./components/FileTree";
 import OutputPane from "./components/OutputPane";
@@ -24,7 +23,7 @@ import { defaultWispUrl, distroUrl } from "./config";
 import { loadJSON, loadSettings, saveJSON, type TabootSettings } from "./lib/storage";
 
 type Phase = BootPhase | "ready";
-type RightTab = "preview" | "ai" | "settings";
+type RightTab = "preview" | "settings";
 
 interface RunHandle {
   streaming: StreamingRun | null;
@@ -394,7 +393,7 @@ export default function App() {
 
         <aside className="col-right">
           <div className="tabs" role="tablist">
-            {(["preview", "ai", "settings"] as RightTab[]).map((tab) => (
+            {(["preview", "settings"] as RightTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -405,21 +404,15 @@ export default function App() {
                 className={rightTab === tab ? "tab active" : "tab"}
                 onClick={() => setRightTab(tab)}
               >
-                {tab === "preview" ? "Preview" : tab === "ai" ? "AI" : "Settings"}
+                {tab === "preview" ? "Preview" : "Settings"}
               </button>
             ))}
           </div>
-          {/* Preview and AI stay mounted (hidden) across tab switches:
-              unmounting the preview kills its guest server, and
-              unmounting the AI panel would orphan a running agent. */}
+          {/* The preview stays mounted (hidden) across tab switches:
+              unmounting it would kill its guest server. */}
           {session && (
             <div role="tabpanel" id="panel-preview" aria-labelledby="tab-preview" hidden={rightTab !== "preview"}>
               <PreviewPane session={session} files={files} filesVersion={filesVersion} template={template} />
-            </div>
-          )}
-          {session && (
-            <div role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden={rightTab !== "ai"}>
-              <AiPanel session={session} files={files} onFilesChanged={refreshFiles} />
             </div>
           )}
           {rightTab === "settings" && (

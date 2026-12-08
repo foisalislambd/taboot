@@ -16,7 +16,9 @@ this repo today; planned items are honest intentions, not promises.
   preview with inlined CSS/JS.
 - Persistence: project files on-device, OPFS/IndexedDB guest data disk,
   snapshot save/restore.
-- AI panel: BYO OpenAI-compatible key, real file/run tools, agent loop.
+- Bring-your-own-AI: agent tools in `@taboot/kernel` (OpenAI/Anthropic
+  adapters) and an MCP server (`@taboot/mcp`). No built-in AI, no keys
+  in the web app.
 - Networking: Wisp + registry allowlist; settings for memory, distro,
   network, disk reset.
 
@@ -43,4 +45,5 @@ this repo today; planned items are honest intentions, not promises.
   Chrome/Edge 137+, Firefox 153+, Safari 27+ as of this writing.
 - Guest networking is TCP-over-Wisp only: no inbound connections, no
   IPv6, UDP is limited; a Wisp server must be deployed for internet.
-- The AI panel needs the user's own API key; there is no hosted model.
+- There is no built-in AI and no hosted model; AI is plugged in by the
+  developer (agent tools or MCP), with their own keys and models.

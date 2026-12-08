@@ -21,6 +21,7 @@ version.
                                             apps/web + packages/kernel +
                                             packages/cli +
                                             packages/distro-alpine +
+                                            packages/mcp +
                                             services/wisp package.json
                                             files AND package-lock.json,
                                             commit + push the sync
@@ -55,6 +56,7 @@ version.
 | `@taboot/wisp` | `@taboot/wisp` | `@<owner>/wisp` |
 | `@taboot/cli` | `@taboot/cli` | `@<owner>/cli` |
 | `@taboot/distro-alpine` | `@taboot/distro-alpine` | `@<owner>/distro-alpine` |
+| `@taboot/mcp` | `@taboot/mcp` | `@<owner>/mcp` |
 | `@taboot/web` | — (private; it is the deployed site) | — |
 
 Two release-time details: the CLI's tarball contains the built web app
@@ -86,7 +88,7 @@ automated publish, William must:
    user account named `taboot`. The scope must exist and the publishing
    identity must have access to it.
 2. **Configure Trusted Publishing for each package** (`@taboot/kernel`,
-   `@taboot/wisp`, `@taboot/cli`, `@taboot/distro-alpine`): on npmjs.com, open the package's Settings →
+   `@taboot/wisp`, `@taboot/cli`, `@taboot/distro-alpine`, `@taboot/mcp`): on npmjs.com, open the package's Settings →
    Trusted Publisher → GitHub Actions, and enter:
    - Organization/user: the GitHub repo owner
    - Repository: `taboot`

@@ -1,5 +1,5 @@
 /** Small typed localStorage helpers. Everything stored here stays on the
- * user's device: settings, the AI key, and a backup copy of the project. */
+ * user's device: settings and a backup copy of the project. */
 
 const PREFIX = "taboot.";
 

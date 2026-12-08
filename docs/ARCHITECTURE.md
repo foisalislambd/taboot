@@ -1,18 +1,19 @@
 # Taboot architecture
 
 Taboot boots a **real Linux kernel** in a browser tab and builds a small
-cloud-IDE around it: editor, terminal, live preview and an AI coding
-panel. There is no server-side compute — the user's machine does
-everything.
+cloud-IDE around it: editor, terminal and live preview. There is no
+server-side compute — the user's machine does everything. There is no
+built-in AI either: AI plugs in from outside, through the agent tools
+in `@taboot/kernel` or the `@taboot/mcp` server (see AI.md).
 
 ```
 ┌──────────────────────────── browser tab ────────────────────────────┐
 │  React app (@taboot/web)                                            │
-│  ┌──────────┐ ┌──────────┐ ┌────────────┐ ┌──────────────────────┐  │
-│  │ File tree│ │  Monaco  │ │  Preview   │ │ AI panel (BYO key)   │  │
-│  │          │ │  editor  │ │ guest page │ │ tools: write/read/run│  │
-│  └────┬─────┘ └────┬─────┘ └─────┬──────┘ └──────────┬───────────┘  │
-│       └────────────┴── @taboot/kernel ───────────────┘              │
+│  ┌──────────┐ ┌──────────┐ ┌────────────┐                           │
+│  │ File tree│ │  Monaco  │ │  Preview   │                           │
+│  │          │ │  editor  │ │ guest page │                           │
+│  └────┬─────┘ └────┬─────┘ └─────┬──────┘                           │
+│       └────────────┴── @taboot/kernel ────────┘                     │
 │            ProjectFiles (MemoryFs)        TabootSession             │
 │                     │ mount /work              │ SDK calls          │
 │  ┌──────────────────┴────────────────────────┴───────────────────┐  │
@@ -71,7 +72,7 @@ is a live callback object and cannot cross into a Web Worker. So:
 Vite + React + TypeScript. Boot screen (support check via
 `checkSupport()` — JSPI is a hard requirement), then the workspace:
 file tree + Monaco, xterm.js terminal bound to a real guest pty, Run
-with streaming output, preview pane, AI panel, settings.
+with streaming output, preview pane, settings.
 
 Persistence:
 - **Project files** are mirrored to `localStorage` on every change and
@@ -80,8 +81,6 @@ Persistence:
 - **Guest disk** (installed packages, home directory) persists in an
   OPFS data disk (worker mode) or IndexedDB (inline), toggled in
   Settings; "Reset guest disk" deletes it.
-- **AI key** lives only in `localStorage` and is sent only to the
-  endpoint the user configured.
 
 Preview, honestly:
 - *Guest-server preview* starts the project's server inside the guest
@@ -94,11 +93,12 @@ Preview, honestly:
   themselves, inlining local CSS/JS (`inlineStaticSite`). It works
   offline and is exact for self-contained pages.
 
-AI panel: an agent loop over any OpenAI-compatible
-`/chat/completions` endpoint, with four real tools (`list_files`,
-`read_file`, `write_file`, `run_command`) executed against the live
-project and guest. With no key configured the panel is inert and says
-so — there is no hosted key and no simulated mode.
+Bring-your-own-AI: `@taboot/kernel`'s `createAgentTools` binds nine
+tools (file CRUD, `run_command`, `run_file`, `fetch_guest`, snapshots)
+to a live session, with pure-data adapters for OpenAI function calling
+and Anthropic tool use. `@taboot/mcp` exposes the same tools over MCP
+from Node. The web app itself has no AI features and holds no API
+keys — see AI.md.
 
 ### `@taboot/wisp` (services/wisp)
 
