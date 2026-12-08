@@ -104,6 +104,13 @@ export default function AiPanel({ session, files, onFilesChanged }: Props) {
               autoComplete="off"
             />
           </label>
+          {settings.endpoint.startsWith("http://") &&
+            !/^http:\/\/(localhost|127\.0\.0\.1)([:/]|$)/.test(settings.endpoint) && (
+              <p className="pane-note warn-note">
+                Warning: this endpoint is plain http:// — your API key would be sent unencrypted.
+                Use https:// (or a localhost endpoint for a local model).
+              </p>
+            )}
         </div>
       )}
 
@@ -132,6 +139,7 @@ export default function AiPanel({ session, files, onFilesChanged }: Props) {
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          aria-label="Describe what the AI should build"
           placeholder={hasKey ? "Describe what to build…" : "Add an API key first"}
           disabled={!hasKey || running}
           rows={3}

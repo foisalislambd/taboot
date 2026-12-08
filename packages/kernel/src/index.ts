@@ -1,8 +1,9 @@
-export { ProjectFiles } from "./files.js";
+export { ProjectFiles, normalizeProjectPath } from "./files.js";
 export {
   detectLanguage,
   fileExtension,
   isRunnable,
+  planForShebang,
   runPlanFor,
   type LanguageId,
   type LanguageInfo,

@@ -37,7 +37,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/bundle-web-app.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/httpUtil.test.mjs",
+    "test": "tsc -p tsconfig.json && node --test test/httpUtil.test.mjs",
     "start": "node dist/index.js"
   },
   "engines": {

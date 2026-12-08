@@ -2,17 +2,20 @@ name: Release
 
 # VERSION.md (repo root) is the single source of truth.
 # On every push to main:
-#   - VERSION.md <= latest GitHub Release  -> no release (skip, success)
-#   - VERSION.md >  latest GitHub Release  -> sync versions, build+test,
-#     tag vX.Y.Z, GitHub Release with assets, publish @taboot/kernel to
-#     npm (Trusted Publishing / OIDC — no NPM_TOKEN) and to GitHub
-#     Packages under the repo owner scope (GITHUB_TOKEN).
-# See docs/PUBLISHING.md for the one-time owner setup.
+#   - VERSION.md <= highest version release -> no release (skip, success)
+#   - VERSION.md >  highest version release -> sync versions (+lockfile),
+#     commit the sync, build+test, publish to npmjs (Trusted Publishing /
+#     OIDC — no NPM_TOKEN) and to GitHub Packages under the repo owner
+#     scope (GITHUB_TOKEN), and only THEN tag vX.Y.Z and create the
+#     GitHub Release.
 #
-# workflow_dispatch re-runs are safe: if the tag/release already exists
-# for the current version, the decision step returns "skip".
+# Ordering matters: the Release is created LAST, because the skip
+# decision is based on it. If publishing fails halfway, a re-run sees
+# "no release yet", re-enters the release path, and the per-registry
+# existence checks skip whatever already published — so re-runs are
+# safe and converge. See docs/PUBLISHING.md for the one-time setup.
 
-on:
+"on":
   push:
     branches: [main]
   workflow_dispatch:
@@ -22,27 +25,40 @@ permissions:
   packages: write
   id-token: write
 
+# Two release runs must never race tags, pushes and publishes.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Actions are pinned to full commit SHAs: this workflow holds
+      # publish rights, so a re-pointed mutable tag must not be able
+      # to ride along.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
 
-      - name: Read latest release
+      - name: Read latest version release
         id: latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG=$(gh release view --json tagName --jq .tagName 2>/dev/null || echo "none")
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Latest release tag: $TAG"
+          # The highest VERSION tag among all releases. Non-version
+          # releases (distros-v1) are ignored by the script; any gh/API
+          # failure fails this step loudly instead of masquerading as
+          # "no releases exist".
+          TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          LATEST=$(printf '%s\n' "$TAGS" | node scripts/check-release.mjs --latest-from-stdin | jq -r '.latest // "none"')
+          echo "tag=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "Latest version release: $LATEST"
 
       - name: Decide whether to release
         id: decide
@@ -52,7 +68,7 @@ jobs:
         if: steps.decide.outputs.action == 'skip'
         run: echo "VERSION.md is not newer than the latest release; nothing to do."
 
-      - name: Sync version into package.json files
+      - name: Sync version into package.json files and the lockfile
         if: steps.decide.outputs.action == 'release'
         env:
           VERSION: ${{ steps.decide.outputs.version }}
@@ -60,16 +76,33 @@ jobs:
           node -e '
             const fs = require("fs");
             const v = process.env.VERSION;
-            for (const f of ["package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json"]) {
+            for (const f of ["package.json", "apps/web/package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json"]) {
               const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
               pkg.version = v;
               fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
               console.log(f, "->", v);
             }
           '
+          npm install --package-lock-only --ignore-scripts
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Versions already in sync; nothing to commit."
+          else
+            git commit -m "Release v$VERSION (version sync)"
+            # Strict: a failed push (e.g. a concurrent change) must fail
+            # the run, never tag a commit that is not on remote main.
+            git push origin main
+          fi
+          git merge-base --is-ancestor HEAD origin/main
 
       - name: Install, check and build
         if: steps.decide.outputs.action == 'release'
+        env:
+          # The shipped web build must point at the hosted distro
+          # image: a clean checkout has no local .erofs (gitignored).
+          VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
         run: |
           npm ci
           npm run typecheck
@@ -91,18 +124,87 @@ jobs:
           npm pack ./packages/distro-alpine --pack-destination release-assets
           ls -la release-assets
 
+      # npmjs.com via Trusted Publishing (OIDC). No NPM_TOKEN anywhere:
+      # the workflow's id-token is exchanged by npm for a short-lived
+      # publish grant, and --provenance attaches a signed attestation.
+      # Requires npm >= 11.5 (Node 24 ships it) and the one-time Trusted
+      # Publisher configuration on npmjs.com (docs/PUBLISHING.md).
+      # Packages already on the registry at this version are skipped,
+      # so a re-run after a partial failure publishes only the rest.
+      - name: Publish @taboot packages to npm (trusted publishing)
+        if: steps.decide.outputs.action == 'release'
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          publish_npm() {
+            DIR="$1"
+            NAME=$(node -p "require('./$DIR/package.json').name")
+            if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+              echo "$NAME@$VERSION is already on npm; skipping."
+            else
+              (cd "$DIR" && npm publish --provenance --access public)
+            fi
+          }
+          publish_npm packages/kernel
+          publish_npm services/wisp
+          publish_npm packages/cli
+          publish_npm packages/distro-alpine
+
+      # GitHub Packages: the package scope must match the repo owner, so
+      # the same code is published there under @<owner>/kernel etc.,
+      # from temporary copies with rewritten names (bin entries are
+      # kept: a bin name does not need to match the package scope). The
+      # owner is read from the repository context (lowercased — npm
+      # scopes are lowercase), so this keeps working unchanged if the
+      # repo is transferred to an organization.
+      - name: Publish to GitHub Packages under the repo owner's scope
+        if: steps.decide.outputs.action == 'release'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          OWNER=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          publish_ghp() {
+            SRC="$1"; NAME="$2"
+            rm -rf "/tmp/ghp-$NAME"
+            cp -r "$SRC" "/tmp/ghp-$NAME"
+            cd "/tmp/ghp-$NAME"
+            PKG_NAME="@$OWNER/$NAME" node -e '
+              const fs = require("fs");
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              pkg.name = process.env.PKG_NAME;
+              pkg.publishConfig = { registry: "https://npm.pkg.github.com", access: "public" };
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            '
+            printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER" > .npmrc
+            if npm view "@$OWNER/$NAME@$VERSION" version --registry https://npm.pkg.github.com >/dev/null 2>&1; then
+              echo "@$OWNER/$NAME@$VERSION is already on GitHub Packages; skipping."
+            else
+              npm publish --access public
+            fi
+            cd "$GITHUB_WORKSPACE"
+          }
+          publish_ghp packages/kernel kernel
+          publish_ghp services/wisp wisp
+          publish_ghp packages/cli cli
+          publish_ghp packages/distro-alpine distro-alpine
+
+      # LAST: the tag and the GitHub Release. The skip decision is based
+      # on the release existing, so it is created only after every
+      # publish succeeded — a failed run can always be re-run to finish.
       - name: Tag and create the GitHub Release
         if: steps.decide.outputs.action == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.decide.outputs.version }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -am "Release v$VERSION (version sync)" || echo "versions already in sync"
-          git push origin main || echo "nothing to push"
           if git rev-parse "v$VERSION" >/dev/null 2>&1; then
-            echo "Tag v$VERSION already exists; reusing it."
+            if [ "$(git rev-parse "v$VERSION^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "Tag v$VERSION exists but does not point at HEAD; refusing to bless it." >&2
+              exit 1
+            fi
+            echo "Tag v$VERSION already exists at HEAD; reusing it."
           else
             git tag -a "v$VERSION" -m "Taboot v$VERSION"
             git push origin "v$VERSION"
@@ -114,50 +216,3 @@ jobs:
             gh release create "v$VERSION" release-assets/* \
               --title "Taboot v$VERSION" --generate-notes
           fi
-
-      # npmjs.com via Trusted Publishing (OIDC). No NPM_TOKEN anywhere:
-      # the workflow's id-token is exchanged by npm for a short-lived
-      # publish grant, and --provenance attaches a signed attestation.
-      # Requires npm >= 11.5 (Node 24 ships it) and the one-time Trusted
-      # Publisher configuration on npmjs.com (docs/PUBLISHING.md).
-      - name: Publish @taboot packages to npm (trusted publishing)
-        if: steps.decide.outputs.action == 'release'
-        run: |
-          npm install -g npm@latest
-          (cd packages/kernel && npm publish --provenance --access public)
-          (cd services/wisp && npm publish --provenance --access public)
-          (cd packages/cli && npm publish --provenance --access public)
-          (cd packages/distro-alpine && npm publish --provenance --access public)
-
-      # GitHub Packages: the package scope must match the repo owner, so
-      # the same code is published there under @<owner>/kernel and
-      # @<owner>/wisp, from temporary copies with rewritten names. The
-      # owner is read from the repository context, so this keeps working
-      # unchanged if the repo is transferred to an organization.
-      - name: Publish to GitHub Packages under the repo owner's scope
-        if: steps.decide.outputs.action == 'release'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          publish_ghp() {
-            SRC="$1"; NAME="$2"
-            rm -rf "/tmp/ghp-$NAME"
-            cp -r "$SRC" "/tmp/ghp-$NAME"
-            cd "/tmp/ghp-$NAME"
-            PKG_NAME="@$OWNER/$NAME" node -e '
-              const fs = require("fs");
-              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-              pkg.name = process.env.PKG_NAME;
-              pkg.publishConfig = { registry: "https://npm.pkg.github.com", access: "public" };
-              delete pkg.bin; // CLI name stays taboot-* only on npmjs
-              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-            '
-            printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER" > .npmrc
-            npm publish --access public
-            cd "$GITHUB_WORKSPACE"
-          }
-          publish_ghp packages/kernel kernel
-          publish_ghp services/wisp wisp
-          publish_ghp packages/cli cli
-          publish_ghp packages/distro-alpine distro-alpine

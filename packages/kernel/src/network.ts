@@ -5,8 +5,12 @@ import type { NetBackend, NetPolicyInfo } from "unkernel";
  * Guest networking. The guest has no raw sockets in a browser; its traffic
  * goes through a Wisp proxy. An optional allowlist (enforced with the
  * SDK's `policyBackend`) restricts which hosts the guest may reach — by
- * default Taboot allows only package registries and common dev hosts, so
- * a guest (or code an AI wrote) cannot phone home anywhere else.
+ * default Taboot allows only package registries and common dev hosts.
+ *
+ * Known limit: the check is name-based (SNI/Host/DNS name). A guest using
+ * Encrypted Client Hello could hide a different inner origin behind an
+ * allowed outer name; the allowlist is a strong default guardrail, not a
+ * proof that no other host can ever be reached.
  */
 
 /** Hosts allowed by default: package registries and source hosts. */

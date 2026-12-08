@@ -8,7 +8,7 @@ name: Deploy to GitHub Pages
 # the app registers public/coi-serviceworker.js, which re-serves the
 # page with the isolation headers after one reload.
 
-on:
+"on":
   push:
     branches: [main]
   workflow_dispatch:
@@ -35,17 +35,18 @@ jobs:
       VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
       VITE_DEBIAN_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/debian.erofs
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build -w @taboot/kernel
+      # No separate kernel build: the web build consumes @taboot/kernel
+      # from its TypeScript sources (vite alias), not from dist/.
       - run: npm run build -w @taboot/web
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: apps/web/dist
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

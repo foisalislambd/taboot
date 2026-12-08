@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
-  "description": "Taboot's Wisp proxy launcher: runs an upstream Wisp server for guest networking, with Taboot's host allowlist. Published as @taboot/wisp; CLI: taboot-wisp.",
+  "description": "Taboot's Wisp proxy launcher: supervises an upstream Wisp server for guest networking and publishes Taboot's host allowlist for it (the launcher itself does not enforce the allowlist on traffic). Published as @taboot/wisp; CLI: taboot-wisp.",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

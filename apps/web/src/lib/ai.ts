@@ -91,6 +91,10 @@ const TOOLS = [
 
 const MAX_STEPS = 14;
 const MAX_TOOL_OUTPUT = 6000;
+const RUN_COMMAND_TIMEOUT_MS = 60_000;
+/** History is resent with every send: keep only the recent tail. */
+const MAX_HISTORY_MESSAGES = 20;
+const MAX_HISTORY_CHARS = 24_000;
 
 function truncate(text: string): string {
   return text.length > MAX_TOOL_OUTPUT ? text.slice(0, MAX_TOOL_OUTPUT) + "\n... [truncated]" : text;
@@ -104,10 +108,29 @@ async function runTool(
 ): Promise<string> {
   let args: Record<string, unknown> = {};
   try {
-    args = JSON.parse(argsJSON) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(argsJSON);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return "Error: tool arguments must be a JSON object.";
+    }
+    args = parsed as Record<string, unknown>;
   } catch {
     return "Error: tool arguments were not valid JSON.";
   }
+  // Every tool failure becomes a tool result the model can react to —
+  // never an exception that aborts the whole run mid-conversation.
+  try {
+    return await runToolChecked(name, args, session, files);
+  } catch (error) {
+    return `Error: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function runToolChecked(
+  name: string,
+  args: Record<string, unknown>,
+  session: TabootSession,
+  files: ProjectFiles,
+): Promise<string> {
   switch (name) {
     case "list_files":
       return files.listFiles().join("\n") || "(project is empty)";
@@ -123,10 +146,19 @@ async function runTool(
     }
     case "run_command": {
       const command = String(args.command ?? "");
-      const result = await session.execShell(command);
-      return truncate(
-        `$ ${command}\nexit code: ${result.exitCode ?? `signal ${result.signal}`}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
-      );
+      // Time-boxed: a model-issued `sleep infinity` or `yes` must not
+      // lock the panel forever. On timeout the SDK kills the program
+      // and exec rejects, which runTool turns into a tool result.
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), RUN_COMMAND_TIMEOUT_MS);
+      try {
+        const result = await session.execShell(command, { signal: abort.signal });
+        return truncate(
+          `$ ${command}\nexit code: ${result.exitCode ?? `signal ${result.signal}`}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
     }
     default:
       return `Error: unknown tool ${name}`;
@@ -154,7 +186,16 @@ export async function runAgent(args: {
   onMessage: (message: AiMessage) => void;
 }): Promise<void> {
   const { settings, session, files, prompt, onMessage } = args;
-  const endpoint = settings.endpoint.replace(/\/+$/, "");
+  // Accept both a base URL and a full /chat/completions URL.
+  const endpoint = settings.endpoint.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  const history: ChatMessage[] = [];
+  let historyChars = 0;
+  const usable = args.history.filter((m) => m.role === "user" || m.role === "assistant");
+  for (const m of usable.slice(-MAX_HISTORY_MESSAGES).reverse()) {
+    if (historyChars + m.text.length > MAX_HISTORY_CHARS) break;
+    historyChars += m.text.length;
+    history.unshift({ role: m.role as "user" | "assistant", content: m.text });
+  }
   const messages: ChatMessage[] = [
     {
       role: "system",
@@ -164,9 +205,7 @@ export async function runAgent(args: {
         "Prefer small, complete, working changes. After writing code, run it with run_command to check it works, and fix errors you see. " +
         "When you are done, briefly say what you built and how to run or preview it.",
     },
-    ...args.history.flatMap<ChatMessage>((m) =>
-      m.role === "user" || m.role === "assistant" ? [{ role: m.role, content: m.text }] : [],
-    ),
+    ...history,
     { role: "user", content: prompt },
   ];
 
@@ -194,6 +233,12 @@ export async function runAgent(args: {
     if (toolCalls.length === 0) return;
 
     for (const call of toolCalls) {
+      // A non-conforming endpoint can return malformed tool calls;
+      // answer those we can and report the rest instead of crashing.
+      if (!call || typeof call.id !== "string" || !call.function || typeof call.function.name !== "string") {
+        onMessage({ role: "error", text: "The AI endpoint returned a malformed tool call; it was skipped." });
+        continue;
+      }
       onMessage({ role: "tool", text: `${call.function.name}(${call.function.arguments})` });
       const result = await runTool(call.function.name, call.function.arguments, session, files);
       messages.push({ role: "tool", tool_call_id: call.id, content: result });

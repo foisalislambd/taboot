@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "workspaces": [
     "apps/*",
@@ -17,7 +17,7 @@
     "dev": "npm run dev -w @taboot/web",
     "build": "npm run build -w @taboot/kernel && npm run build -w @taboot/web && npm run build -w @taboot/wisp && npm run build -w @taboot/cli",
     "typecheck": "npm run typecheck -w @taboot/kernel && npm run typecheck -w @taboot/web && npm run typecheck -w @taboot/wisp && npm run typecheck -w @taboot/cli",
-    "test": "npm run test -w @taboot/kernel",
+    "test": "npm run test -w @taboot/kernel && npm run test -w @taboot/cli && node --test scripts/check-release.test.mjs",
     "fetch-distro": "node scripts/fetch-distro.mjs",
     "smoke": "node scripts/smoke-node.mjs"
   },

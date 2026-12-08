@@ -30,7 +30,7 @@ export const TEMPLATES: readonly ProjectTemplate[] = [
   {
     id: "python",
     name: "Python",
-    description: "A Python starter that prints, loops and defines a function. Run it with the Run button.",
+    description: "A Python starter that prints, loops and defines a function. Run it with the Run button (a fresh Alpine guest may first need Python installed — see its README).",
     mainFile: "main.py",
     server: null,
     files: {
@@ -61,8 +61,8 @@ if __name__ == "__main__":
 Press **Run** to execute \`main.py\` with \`python3\`.
 
 Python comes from the guest's package manager. On Alpine, the first run
-may need \`apk add python3\` — Taboot's terminal is a real shell, so you
-can install anything your project needs.
+may need \`sudo apk add python3\` in the terminal — Taboot's terminal is
+a real shell, so you can install anything your project needs.
 `,
     },
   },
@@ -116,8 +116,8 @@ server.listen(port, () => {
   preview pane.
 
 Node is provided by the guest image's \`node\` shim, which downloads the
-current LTS on first use (needs network), or by \`apk add nodejs\` on
-Alpine / \`apt install nodejs\` on Debian.
+current LTS on first use (needs network), or by \`sudo apk add nodejs\`
+on Alpine / \`sudo apt install nodejs\` on Debian.
 `,
     },
   },

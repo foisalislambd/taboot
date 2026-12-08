@@ -42,8 +42,10 @@ self.addEventListener("fetch", (event) => {
         });
       })
       .catch((error) => {
-        console.error("[taboot-coi]", error);
-        throw error;
+        // A transient network failure must not become a failed page
+        // load: fall back to a plain fetch without the added headers.
+        console.warn("[taboot-coi] re-serve failed, retrying plainly:", error);
+        return fetch(request);
       }),
   );
 });

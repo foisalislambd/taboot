@@ -17,18 +17,23 @@ export class ProjectFiles {
 
   /** Replace the whole project with `tree` (path -> text content). */
   replaceAll(tree: Record<string, string>): void {
-    for (const path of this.listFiles()) this.fs.rm(path, { force: true });
+    // Remove every top-level entry recursively: removing only the files
+    // would leave stale (empty) directories behind, and a directory that
+    // the new tree wants as a file would make writeFile throw EISDIR.
+    for (const entry of this.fs.readdir("/")) {
+      this.fs.rm(`/${entry.name}`, { force: true, recursive: true });
+    }
     for (const [path, content] of Object.entries(tree)) this.writeText(path, content);
   }
 
   /** Create or replace a text file. Paths are project-relative (`main.py`). */
   writeText(path: string, content: string): void {
-    this.fs.writeFile(normalize(path), content);
+    this.fs.writeFile(normalizeProjectPath(path), content);
   }
 
   /** Read a text file, or undefined when it does not exist. */
   readText(path: string): string | undefined {
-    const p = normalize(path);
+    const p = normalizeProjectPath(path);
     if (!this.fs.exists(p)) return undefined;
     try {
       return this.fs.readText(p);
@@ -37,12 +42,16 @@ export class ProjectFiles {
     }
   }
 
-  /** Delete a file (no error when missing). */
+  /** Delete a file or directory (recursively; no error when missing). */
   remove(path: string): void {
-    this.fs.rm(normalize(path), { force: true });
+    this.fs.rm(normalizeProjectPath(path), { force: true, recursive: true });
   }
 
-  /** All file paths in the project, sorted, project-relative. */
+  /**
+   * All file paths in the project, sorted, project-relative.
+   * Text-oriented: symlinks are not followed or listed, and binary files
+   * surface through {@link toTree} as lossy UTF-8 text.
+   */
   listFiles(): string[] {
     const out: string[] = [];
     const walk = (dir: string): void => {
@@ -72,10 +81,17 @@ export class ProjectFiles {
   }
 }
 
-function normalize(path: string): string {
-  const clean = path.replace(/^\/+/, "").replace(/\/\./g, "/");
-  if (clean.split("/").includes("..")) {
+/** Validate and normalize a project-relative path to its guest form (`/main.py`). Throws on empty paths and `..` escapes. */
+export function normalizeProjectPath(path: string): string {
+  const segments = path
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter((s) => s !== "" && s !== ".");
+  if (segments.length === 0) {
+    throw new Error("Project path must not be empty");
+  }
+  if (segments.includes("..")) {
     throw new Error(`Project paths must stay inside the project: ${path}`);
   }
-  return "/" + clean;
+  return "/" + segments.join("/");
 }

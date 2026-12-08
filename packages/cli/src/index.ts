@@ -1,10 +1,19 @@
 #!/usr/bin/env node
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { createReadStream, type Stats } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { ISOLATION_HEADERS, cacheControlFor, contentTypeFor, parseRange, resolveInside } from "./httpUtil.js";
+import {
+  ISOLATION_HEADERS,
+  cacheControlFor,
+  contentTypeFor,
+  decodePath,
+  isInside,
+  parseRange,
+  resolveInside,
+} from "./httpUtil.js";
 
 /**
  * `taboot` — serve the Taboot web app locally, correctly.
@@ -31,19 +40,35 @@ interface CliOptions {
 
 function parseArgs(argv: string[]): CliOptions {
   const options: CliOptions = { port: 4173, host: "127.0.0.1", root: null };
+  const value = (i: number, flag: string): string => {
+    const v = argv[i];
+    if (v === undefined) throw new Error(`${flag} requires a value`);
+    return v;
+  };
   for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--port") options.port = Number(argv[++i]);
-    else if (arg === "--host") options.host = argv[++i] ?? options.host;
-    else if (arg === "--root") options.root = argv[++i] ?? null;
-    else if (arg === "--help" || arg === "-h") {
+    let arg = argv[i] ?? "";
+    let inlineValue: string | undefined;
+    const eq = arg.indexOf("=");
+    if (arg.startsWith("--") && eq > 2) {
+      inlineValue = arg.slice(eq + 1);
+      arg = arg.slice(0, eq);
+    }
+    if (arg === "--port") options.port = Number(inlineValue ?? value(++i, "--port"));
+    else if (arg === "--host") options.host = inlineValue ?? value(++i, "--host");
+    else if (arg === "--root") {
+      if (options.root !== null) throw new Error("--root given more than once");
+      options.root = inlineValue ?? value(++i, "--root");
+    } else if (arg === "--help" || arg === "-h") {
       console.log("Usage: taboot [--port 4173] [--host 127.0.0.1] [--root <dir>]");
       process.exit(0);
-    } else if (arg !== undefined && !arg.startsWith("-")) {
+    } else if (arg.startsWith("-")) {
+      throw new Error(`Unknown option: ${arg} (try --help)`);
+    } else {
+      if (options.root !== null) throw new Error(`Unexpected extra argument: ${arg}`);
       options.root = arg;
     }
   }
-  if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) {
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
     throw new Error(`Invalid port: ${options.port}`);
   }
   return options;
@@ -68,18 +93,69 @@ async function defaultRoot(): Promise<string> {
   );
 }
 
-async function serveFile(res: ServerResponse, req: IncomingMessage, filePath: string, urlPath: string): Promise<void> {
-  const info = await stat(filePath);
+/** The root must be a directory containing the app entry, checked once at startup. */
+async function validateRoot(root: string): Promise<string> {
+  let info;
+  try {
+    info = await stat(root);
+  } catch {
+    throw new Error(`--root does not exist: ${root}`);
+  }
+  if (!info.isDirectory()) throw new Error(`--root is not a directory: ${root}`);
+  const entry = await stat(path.join(root, "index.html")).catch(() => undefined);
+  if (!entry?.isFile()) throw new Error(`--root contains no index.html: ${root}`);
+  return realpath(root);
+}
+
+function sendText(res: ServerResponse, status: number, body: string, extra?: Record<string, string>): void {
+  res.writeHead(status, {
+    ...ISOLATION_HEADERS,
+    "content-type": "text/plain; charset=utf-8",
+    "content-length": String(Buffer.byteLength(body)),
+    ...extra,
+  });
+  res.end(body);
+}
+
+async function serveFile(
+  res: ServerResponse,
+  req: IncomingMessage,
+  filePath: string,
+  info: Stats,
+): Promise<void> {
   const size = info.size;
+  const etag = `W/"${size}-${Math.trunc(info.mtimeMs)}"`;
   const headers: Record<string, string> = {
     ...ISOLATION_HEADERS,
     "content-type": contentTypeFor(filePath),
-    "cache-control": cacheControlFor(urlPath),
+    "cache-control": cacheControlFor(filePath),
     "accept-ranges": "bytes",
+    etag,
+    "last-modified": info.mtime.toUTCString(),
   };
-  const range = parseRange(req.headers.range, size);
+
+  // Conditional GET: a fresh validator answers 304 (ranges excluded).
+  const ifNoneMatch = req.headers["if-none-match"];
+  if (!req.headers.range && ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === "*")) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+
+  // If-Range: a stale validator means the range no longer applies.
+  let rangeHeader = req.headers.range;
+  const ifRange = req.headers["if-range"];
+  if (rangeHeader && ifRange && ifRange !== etag && ifRange !== info.mtime.toUTCString()) {
+    rangeHeader = undefined;
+  }
+
+  const range = parseRange(rangeHeader, size);
   if (range === "unsatisfiable") {
-    res.writeHead(416, { ...headers, "content-range": `bytes */${size}` });
+    res.writeHead(416, {
+      ...ISOLATION_HEADERS,
+      "content-range": `bytes */${size}`,
+      "content-length": "0",
+    });
     res.end();
     return;
   }
@@ -89,47 +165,92 @@ async function serveFile(res: ServerResponse, req: IncomingMessage, filePath: st
       "content-range": `bytes ${range.start}-${range.end}/${size}`,
       "content-length": String(range.end - range.start + 1),
     });
-    if (req.method === "HEAD") { res.end(); return; }
-    createReadStream(filePath, { start: range.start, end: range.end }).pipe(res);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    await pipeline(createReadStream(filePath, { start: range.start, end: range.end }), res);
     return;
   }
   res.writeHead(200, { ...headers, "content-length": String(size) });
-  if (req.method === "HEAD") { res.end(); return; }
-  createReadStream(filePath).pipe(res);
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  // pipeline propagates stream errors and destroys the response on a
+  // client disconnect; an unhandled 'error' event on a bare .pipe()
+  // would take the whole server down with one bad request.
+  await pipeline(createReadStream(filePath), res);
 }
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const root = options.root ? path.resolve(options.root) : await defaultRoot();
+  const root = await validateRoot(options.root ? path.resolve(options.root) : await defaultRoot());
 
   const server = createServer((req, res) => {
     void (async () => {
       try {
-        const url = new URL(req.url ?? "/", "http://localhost");
-        let urlPath = url.pathname;
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          sendText(res, 405, "Method not allowed", { allow: "GET, HEAD" });
+          return;
+        }
+        if (!req.url || req.url === "*") {
+          sendText(res, 400, "Bad request");
+          return;
+        }
+        const url = new URL(req.url, "http://localhost");
+        const rawPath = url.pathname;
+        if (decodePath(rawPath) === null) {
+          sendText(res, 400, "Bad request");
+          return;
+        }
+        let urlPath = rawPath;
         if (urlPath.endsWith("/")) urlPath += "index.html";
-        let filePath = resolveInside(root, urlPath);
+        const filePath = resolveInside(root, urlPath);
         if (filePath === null) {
-          res.writeHead(403, ISOLATION_HEADERS);
-          res.end("Forbidden");
+          sendText(res, 403, "Forbidden");
           return;
         }
         try {
-          const info = await stat(filePath);
-          if (info.isDirectory()) filePath = path.join(filePath, "index.html");
-          await serveFile(res, req, filePath, urlPath);
-        } catch {
-          // SPA fallback: unknown non-file routes get the app entry.
-          if (!path.extname(urlPath)) {
-            await serveFile(res, req, path.join(root, "index.html"), "/index.html");
+          let candidate = filePath;
+          let info = await stat(candidate);
+          if (info.isDirectory()) {
+            if (!rawPath.endsWith("/")) {
+              // Redirect so relative URLs inside the directory resolve right.
+              res.writeHead(301, { ...ISOLATION_HEADERS, location: `${rawPath}/${url.search}` });
+              res.end();
+              return;
+            }
+            candidate = path.join(candidate, "index.html");
+            info = await stat(candidate);
+          }
+          // Symlink containment: the lexical check is not enough — a
+          // symlink inside the root can point outside it.
+          const real = await realpath(candidate);
+          if (!isInside(root, real)) {
+            sendText(res, 403, "Forbidden");
+            return;
+          }
+          await serveFile(res, req, real, info);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+          // SPA fallback only for navigation-like requests: an HTML
+          // accept header, and never for asset/distro paths — a missing
+          // chunk or distro image must be a real 404, not index.html.
+          const accept = req.headers.accept ?? "";
+          const assetPath = urlPath.startsWith("/assets/") || urlPath.startsWith("/distros/");
+          if (!assetPath && accept.includes("text/html")) {
+            const entry = path.join(root, "index.html");
+            await serveFile(res, req, entry, await stat(entry));
           } else {
-            res.writeHead(404, ISOLATION_HEADERS);
-            res.end("Not found");
+            sendText(res, 404, "Not found");
           }
         }
       } catch (error) {
-        res.writeHead(500, ISOLATION_HEADERS);
-        res.end(error instanceof Error ? error.message : String(error));
+        console.error("taboot: request failed:", error);
+        if (!res.headersSent) sendText(res, 500, "Internal server error");
+        else res.destroy();
       }
     })();
   });
@@ -140,4 +261,9 @@ async function main(): Promise<void> {
   });
 }
 
-await main();
+try {
+  await main();
+} catch (error) {
+  console.error(`taboot: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}

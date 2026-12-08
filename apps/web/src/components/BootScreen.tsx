@@ -28,7 +28,7 @@ export default function BootScreen({ phase, progress, hints, error, onRetry }: P
         {(phase === "checking" || phase === "booting") && (
           <>
             <div className="spinner" aria-hidden="true" />
-            <p className="boot-status">
+            <p className="boot-status" role="status" aria-live="polite">
               {phase === "checking" ? "Checking your browser…" : `Booting Linux… ${progress}`}
             </p>
             <p className="boot-note">
@@ -39,7 +39,7 @@ export default function BootScreen({ phase, progress, hints, error, onRetry }: P
 
         {phase === "unsupported" && (
           <>
-            <p className="boot-status warn">This browser cannot run Taboot yet.</p>
+            <p className="boot-status warn" role="alert">This browser cannot run Taboot yet.</p>
             <ul className="hints">
               {hints.map((hint) => (
                 <li key={hint}>{hint}</li>
@@ -50,7 +50,7 @@ export default function BootScreen({ phase, progress, hints, error, onRetry }: P
 
         {phase === "error" && (
           <>
-            <p className="boot-status warn">The guest failed to boot.</p>
+            <p className="boot-status warn" role="alert">The guest failed to boot.</p>
             {error && <pre className="boot-error">{error}</pre>}
             <button type="button" className="primary" onClick={onRetry}>
               Try again

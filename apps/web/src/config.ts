@@ -11,13 +11,15 @@
 
 export type DistroId = "alpine" | "debian";
 
-const base = import.meta.env.BASE_URL || "/";
+// Normalized to always end with "/", and empty-string env vars count
+// as unset (a `??` fallback would happily boot from an empty URL).
+const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
 
 export function distroUrl(distro: DistroId): string {
   if (distro === "debian") {
-    return import.meta.env.VITE_DEBIAN_URL ?? `${base}distros/debian.erofs`;
+    return import.meta.env.VITE_DEBIAN_URL || `${base}distros/debian.erofs`;
   }
-  return import.meta.env.VITE_DISTRO_URL ?? `${base}distros/alpine.erofs`;
+  return import.meta.env.VITE_DISTRO_URL || `${base}distros/alpine.erofs`;
 }
 
 /** The default Wisp endpoint for guest networking ("" = none configured). */

@@ -10,17 +10,23 @@ self.MonacoEnvironment = {
 interface Props {
   path: string | null;
   content: string;
+  /** All current project paths, so models of deleted files are disposed. */
+  paths: string[];
   onChange: (path: string, content: string) => void;
 }
 
-export default function EditorPane({ path, content, onChange }: Props) {
+export default function EditorPane({ path, content, paths, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const pathRef = useRef<string | null>(null);
   const suppressRef = useRef(false);
+  const modelsRef = useRef(new Set<monaco.Uri>());
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
+  // The host div is ALWAYS mounted: unmounting it (e.g. to show an
+  // "empty" message) would orphan the editor on a detached node and the
+  // creation effect ([]) would never re-run for the new host.
   useEffect(() => {
     if (!hostRef.current || editorRef.current) return;
     const editor = monaco.editor.create(hostRef.current, {
@@ -36,10 +42,13 @@ export default function EditorPane({ path, content, onChange }: Props) {
       if (suppressRef.current || !pathRef.current) return;
       onChangeRef.current(pathRef.current, editor.getValue());
     });
+    const models = modelsRef.current;
     return () => {
       sub.dispose();
       editor.dispose();
       editorRef.current = null;
+      for (const uri of models) monaco.editor.getModel(uri)?.dispose();
+      models.clear();
     };
   }, []);
 
@@ -55,17 +64,36 @@ export default function EditorPane({ path, content, onChange }: Props) {
     let model = monaco.editor.getModel(uri);
     if (!model) {
       model = monaco.editor.createModel(content, detectLanguage(path).monacoLanguage, uri);
+      modelsRef.current.add(uri);
     } else if (model.getValue() !== content) {
+      // External change to the open file (AI write, guest write,
+      // template replace): sync it in, guarded so it is not echoed
+      // back as a user edit.
       suppressRef.current = true;
       model.setValue(content);
       suppressRef.current = false;
     }
     editor.setModel(model);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path]);
+  }, [path, content]);
 
-  if (!path) {
-    return <div className="editor-empty">Select a file, or create one to start coding.</div>;
-  }
-  return <div className="editor-host" ref={hostRef} />;
+  // Dispose models whose files were deleted, so they (and their undo
+  // stacks) do not accumulate for the life of the page.
+  useEffect(() => {
+    const live = new Set(paths.map((p) => monaco.Uri.file(p).toString()));
+    for (const uri of [...modelsRef.current]) {
+      if (!live.has(uri.toString())) {
+        if (editorRef.current?.getModel()?.uri.toString() !== uri.toString()) {
+          monaco.editor.getModel(uri)?.dispose();
+        }
+        modelsRef.current.delete(uri);
+      }
+    }
+  }, [paths]);
+
+  return (
+    <div className="editor-wrap">
+      <div className="editor-host" ref={hostRef} />
+      {!path && <div className="editor-empty">Select a file, or create one to start coding.</div>}
+    </div>
+  );
 }
