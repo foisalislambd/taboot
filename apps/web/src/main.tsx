@@ -2,7 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { coiEnabled } from "./config";
+import { registerPreviewProxy } from "./lib/previewProxy";
 import "./styles.css";
+
+const storedTheme = (() => {
+  try {
+    return localStorage.getItem("taboot.theme.v1");
+  } catch {
+    return null;
+  }
+})();
+document.documentElement.dataset.theme = storedTheme === "light" ? "light" : "dark";
+registerPreviewProxy();
 
 // GitHub Pages cannot set COOP/COEP headers, so that build sets
 // VITE_COI=1 and we register the isolation service worker instead.
@@ -20,14 +31,11 @@ if (coiEnabled && "serviceWorker" in navigator) {
       sessionStorage.setItem(flag, "1");
       window.location.reload();
     };
+    // registerPreviewProxy already registered taboot-sw.js?coi=1.
+    // Attach the listener before that registration's claim lands when we
+    // can; if the worker is already in control, reload immediately.
     navigator.serviceWorker.addEventListener("controllerchange", reloadOnce);
-    void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}coi-serviceworker.js`)
-      .then(() => {
-        // Already controlling (e.g. a returning visitor): reload now.
-        if (navigator.serviceWorker.controller) reloadOnce();
-      })
-      .catch((error: unknown) => console.warn("[taboot] COI service worker failed:", error));
+    if (navigator.serviceWorker.controller) reloadOnce();
   }
 }
 

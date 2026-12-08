@@ -13,6 +13,10 @@ async function terminalText(page: Page): Promise<string> {
   return page.locator(".xterm-accessibility-tree").innerText();
 }
 
+function explorerFile(page: Page, name: string) {
+  return page.getByRole("complementary", { name: "Explorer" }).getByRole("button", { name, exact: true });
+}
+
 test("guest boots, the shell runs, and project edits survive a reload", async ({ page }) => {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
@@ -46,10 +50,14 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
   expect(root.headers()["cross-origin-embedder-policy"]).toBe("require-corp");
 
   await page.goto("/");
-  await expect(page.getByRole("status")).toContainText(/Checking your browser|Booting Linux/);
+  await expect(page.getByRole("heading", { name: "Start something" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText(/Booting Linux/);
   await shot(page, "01-booting.png");
 
-  await expect(page.locator(".status-dot")).toBeVisible({ timeout: 150_000 });
+  const pythonCard = page.getByRole("button", { name: /MicroPython/ });
+  await expect(pythonCard).toBeEnabled({ timeout: 150_000 });
+  await pythonCard.click();
+  await expect(page.locator(".status-dot")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("alpine guest")).toBeVisible();
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
   await shot(page, "02-booted.png");
@@ -87,8 +95,8 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
   await expect.poll(async () => terminalText(page), { timeout: 20_000 }).toContain("# browser-edit-marker");
 
   page.once("dialog", (dialog) => dialog.accept("notes.txt"));
-  await page.getByRole("button", { name: "+ New" }).click();
-  await expect(page.getByRole("button", { name: "notes.txt", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New file" }).click();
+  await expect(explorerFile(page, "notes.txt")).toBeVisible();
   await editor.click();
   await page.keyboard.type("saved across reload\n");
   expect(await page.evaluate(() => localStorage.getItem("taboot.project.v1"))).toContain("notes.txt");
@@ -99,14 +107,14 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
   expect(restored).toContain("browser-edit-marker");
   expect(restored).toContain("notes.txt");
   expect(restored).toContain("saved across reload");
-  await expect(page.getByRole("button", { name: "notes.txt", exact: true })).toBeVisible();
+  await expect(explorerFile(page, "notes.txt")).toBeVisible();
   // Monaco only mounts the visible lines, so jump to the edit before
   // reading the view.
-  await page.getByRole("button", { name: "main.py", exact: true }).click();
+  await explorerFile(page, "main.py").click();
   await page.locator(".monaco-editor").click();
   await page.keyboard.press("Control+End");
   await expect(page.locator(".view-lines")).toContainText("browser-edit-marker");
-  await page.getByRole("button", { name: "notes.txt", exact: true }).click();
+  await explorerFile(page, "notes.txt").click();
   await expect(page.locator(".view-lines")).toContainText("saved across reload");
   await shot(page, "05-reloaded.png");
 
@@ -135,7 +143,10 @@ test("each sample loads and the runnable ones print their marker", async ({ page
   page.on("dialog", (dialog) => dialog.accept());
 
   await page.goto("/");
-  await expect(page.locator(".status-dot")).toBeVisible({ timeout: 150_000 });
+  const pythonCard = page.getByRole("button", { name: /MicroPython/ });
+  await expect(pythonCard).toBeEnabled({ timeout: 150_000 });
+  await pythonCard.click();
+  await expect(page.locator(".status-dot")).toBeVisible();
 
   const output = page.locator(".output-body");
   const run = page.getByRole("button", { name: /Run$/ });
@@ -150,39 +161,101 @@ test("each sample loads and the runnable ones print their marker", async ({ page
   await page.keyboard.press("Control+End");
   await page.keyboard.type("\n# reset-me\n");
   await expect(page.locator(".view-lines")).toContainText("reset-me");
-  await page.getByRole("button", { name: "Reset sample" }).click();
+  await page.getByRole("button", { name: "Reset template" }).click();
   await expect(page.locator(".view-lines")).not.toContainText("reset-me");
   await expect(page.locator(".view-lines")).toContainText("python-ok");
 
-  await page.getByRole("button", { name: /Lua$/ }).click();
-  await expect(page.getByRole("button", { name: "main.lua", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /Lua 5\.4/ }).click();
+  await expect(explorerFile(page, "main.lua")).toBeVisible();
   await run.click();
   await expect(output).toContainText("lua-ok", { timeout: 90_000 });
   await shot(page, "07-lua.png");
 
-  await page.getByRole("button", { name: /JavaScript$/ }).click();
-  await expect(page.getByRole("button", { name: "main.js", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /QuickJS/ }).click();
+  await expect(explorerFile(page, "main.js")).toBeVisible();
   await run.click();
   await expect(output).toContainText("js-ok", { timeout: 90_000 });
   await shot(page, "08-javascript.png");
 
-  await page.getByRole("button", { name: /Shell$/ }).click();
-  await expect(page.getByRole("button", { name: "primes.sh", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /BusyBox ash/ }).click();
+  await expect(explorerFile(page, "primes.sh")).toBeVisible();
   await run.click();
   await expect(output).toContainText("shell-ok", { timeout: 30_000 });
   await expect(output).toContainText("sum-of-squares 2870");
 
-  await page.getByRole("button", { name: /Awk$/ }).click();
-  await expect(page.getByRole("button", { name: "freq.awk", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /BusyBox awk/ }).click();
+  await expect(explorerFile(page, "freq.awk")).toBeVisible();
   await run.click();
   await expect(output).toContainText("awk-ok", { timeout: 30_000 });
   await expect(output).toContainText("the 2");
   await shot(page, "09-awk.png");
 
-  await page.getByRole("button", { name: /Static Web$/ }).click();
-  await expect(page.getByRole("button", { name: "index.html", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /Plain HTML/ }).click();
+  await expect(explorerFile(page, "index.html")).toBeVisible();
   await expect(run).toBeDisabled();
   const preview = page.frameLocator('iframe[title="Project preview"]');
   await expect(preview.locator("body")).toContainText(/./, { timeout: 15_000 });
   await shot(page, "10-static.png");
+});
+
+test("node, vite, next, and go run in the guest", async ({ page }) => {
+  // Next's pack is ~300 MB uncompressed. BusyBox tar inside the guest
+  // takes a few minutes; the rest of the test is much faster.
+  test.setTimeout(720_000);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "taboot.settings.v1",
+      JSON.stringify({
+        memoryMiB: 2048,
+        distro: "alpine",
+        networkOn: false,
+        wispUrl: "",
+        persistentDisk: true,
+      }),
+    );
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+
+  await page.goto("/");
+  const nodeCard = page.getByRole("button", { name: /built-in http/ });
+  await expect(nodeCard).toBeEnabled({ timeout: 150_000 });
+  await nodeCard.click();
+  await expect(page.locator(".status-dot")).toBeVisible();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const preview = page.frameLocator('iframe[title="Project preview"]');
+  await expect
+    .poll(
+      async () => {
+        const marker = await preview.locator("#marker").textContent().catch(() => "");
+        const note = await page.locator(".preview .pane-note").innerText().catch(() => "");
+        return `${marker ?? ""}\n${note}`;
+      },
+      { timeout: 180_000 },
+    )
+    .toContain("node-ok");
+  await shot(page, "11-node.png");
+
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /Vite's dev server/ }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(preview.locator("#marker")).toContainText("vite-ok", { timeout: 180_000 });
+  await shot(page, "12-vite.png");
+
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /Next\.js dev server/ }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(preview.locator("#marker")).toContainText("next-ok", { timeout: 360_000 });
+  await shot(page, "13-next.png");
+
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: /official arm64/ }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".output-body")).toContainText("go-ok", { timeout: 180_000 });
+  await expect(page.locator(".output-body")).toContainText("sum-of-squares 2870");
+  await shot(page, "14-go.png");
 });

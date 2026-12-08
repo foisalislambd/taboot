@@ -50,6 +50,8 @@ export {
   TEMPLATES,
   templateById,
   type ProjectTemplate,
+  type TemplateGroup,
+  type TemplatePack,
   type TemplateRuntime,
   type TemplateServer,
 } from "./templates.js";

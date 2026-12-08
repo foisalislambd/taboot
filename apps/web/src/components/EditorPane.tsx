@@ -10,6 +10,7 @@ self.MonacoEnvironment = {
 interface Props {
   path: string | null;
   content: string;
+  theme?: "vs-dark" | "vs";
   /**
    * Bumped when files change outside the editor (sample reset, guest
    * write). Typing does not bump it, so this is what tells the editor
@@ -21,7 +22,7 @@ interface Props {
   onChange: (path: string, content: string) => void;
 }
 
-export default function EditorPane({ path, content, filesVersion, paths, onChange }: Props) {
+export default function EditorPane({ path, content, filesVersion, paths, onChange, theme = "vs-dark" }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const pathRef = useRef<string | null>(null);
@@ -36,7 +37,7 @@ export default function EditorPane({ path, content, filesVersion, paths, onChang
   useEffect(() => {
     if (!hostRef.current || editorRef.current) return;
     const editor = monaco.editor.create(hostRef.current, {
-      theme: "vs-dark",
+      theme,
       automaticLayout: true,
       fontSize: 13.5,
       minimap: { enabled: false },
@@ -80,7 +81,8 @@ export default function EditorPane({ path, content, filesVersion, paths, onChang
       suppressRef.current = false;
     }
     editor.setModel(model);
-  }, [path, content, filesVersion]);
+    monaco.editor.setTheme(theme);
+  }, [path, content, filesVersion, theme]);
 
   // Dispose models whose files were deleted, so they (and their undo
   // stacks) do not accumulate for the life of the page.

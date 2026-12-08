@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inlineStaticSite } from "@taboot/kernel";
 import type { ProjectFiles, ProjectTemplate, Subprocess, TabootSession } from "@taboot/kernel";
+import { commandWithGuestEnv, prepareTemplate } from "../lib/runtimes";
+import { previewProxyReady } from "../lib/previewProxy";
 
 interface Props {
   session: TabootSession;
   files: ProjectFiles;
   filesVersion: number;
   template: ProjectTemplate | null;
+  /** Incremented by Run to start the guest server. */
+  launchId: number;
 }
 
 type Status = "idle" | "starting" | "serving" | "error";
@@ -21,7 +25,7 @@ type Status = "idle" | "starting" | "serving" | "error";
  * - Static: projects with an index.html and no server are rendered from
  *   the files themselves (local CSS/JS inlined) — instant and offline.
  */
-export default function PreviewPane({ session, files, filesVersion, template }: Props) {
+export default function PreviewPane({ session, files, filesVersion, template, launchId }: Props) {
   const server = template?.server ?? null;
   const hasIndex = files.listFiles().includes("index.html");
   const mode = server ? "guest" : hasIndex ? "static" : "none";
@@ -29,6 +33,8 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string>("");
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [frameSrc, setFrameSrc] = useState<string | null>(null);
+  const [srcDoc, setSrcDoc] = useState<string | null>(null);
   const procRef = useRef<Subprocess | null>(null);
   const blobRef = useRef<string | null>(null);
   // Generation token: Stop (or unmount) supersedes an in-flight start
@@ -66,8 +72,9 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
     // Any HTTP response — even a 404/500 — means the server is up; the
     // page it returned is what the user needs to see either way.
     const response = await session.fetchGuest(server.port, "/");
-    const blob = await response.blob();
-    setBlob(URL.createObjectURL(blob));
+    setFrameSrc(null);
+    setBlob(null);
+    setSrcDoc(await response.text());
   }, [server, session, setBlob]);
 
   const startServer = useCallback(async () => {
@@ -77,8 +84,16 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
     setMessage(`Starting: ${server.command} (guest port ${server.port})`);
     serverLogRef.current = [];
     try {
+      let command = server.command;
+      if (template) {
+        const env = await prepareTemplate(session, files, template, (line) => {
+          if (gen === startGenRef.current) setMessage(line.trim());
+        });
+        if (gen !== startGenRef.current) return;
+        command = commandWithGuestEnv(command, env);
+      }
       if (procRef.current) await procRef.current.close().catch(() => undefined);
-      const proc = await session.spawnShellPipes(server.command);
+      const proc = await session.spawnShellPipes(command);
       if (gen !== startGenRef.current) {
         await proc.close().catch(() => undefined);
         return;
@@ -102,14 +117,35 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
       keep(proc.stdout);
       keep(proc.stderr);
       let lastError: unknown = null;
-      for (let attempt = 0; attempt < 30; attempt++) {
+      for (let attempt = 0; attempt < 120; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         if (gen !== startGenRef.current) return; // stopped meanwhile
         try {
-          await fetchGuestPage();
+          // Confirm the guest is actually answering before pointing the
+          // iframe at it. The proxy worker being installed is not enough.
+          const response = await session.fetchGuest(server.port, "/");
           if (gen !== startGenRef.current) return;
+          const html = await response.text();
+          if (gen !== startGenRef.current) return;
+          // srcdoc stays on this origin, so the preview's scripts are
+          // same-origin fetches the service worker can hand to the guest.
+          // An iframe navigation to /__guest__/ is blocked: that URL falls
+          // through to this app's document, which sends COOP and cannot
+          // be framed.
+          const proxied = await previewProxyReady();
+          if (proxied && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({ type: "taboot-preview-port", port: server.port });
+          }
+          if (gen !== startGenRef.current) return;
+          setFrameSrc(null);
+          setBlob(null);
+          setSrcDoc(html);
           setStatus("serving");
-          setMessage(`Served by the guest on port ${server.port}. Sub-resources are not proxied in this version.`);
+          setMessage(
+            proxied
+              ? `Served by the guest on port ${server.port}.`
+              : `Served by the guest on port ${server.port}. Scripts that load other files need the preview proxy.`,
+          );
           return;
         } catch (error) {
           lastError = error;
@@ -127,7 +163,7 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
       setStatus("error");
       setMessage(error instanceof Error ? error.message : String(error));
     }
-  }, [server, session, fetchGuestPage]);
+  }, [server, session, files, template, fetchGuestPage]);
 
   const stopServer = useCallback(async () => {
     startGenRef.current++; // supersede any in-flight start loop
@@ -136,6 +172,8 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
     setStatus("idle");
     setMessage("Server stopped.");
     setBlob(null);
+    setFrameSrc(null);
+    setSrcDoc(null);
   }, [setBlob]);
 
   useEffect(
@@ -146,6 +184,13 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
     },
     [],
   );
+
+  const startRef = useRef(startServer);
+  startRef.current = startServer;
+  useEffect(() => {
+    if (!launchId || mode !== "guest") return;
+    void startRef.current();
+  }, [launchId, mode]);
 
   if (mode === "none") {
     return (
@@ -186,8 +231,14 @@ export default function PreviewPane({ session, files, filesVersion, template }: 
         )}
       </div>
       {message && <p className="pane-note">{message}</p>}
-      {blobUrl ? (
-        <iframe className="preview-frame" title="Project preview" src={blobUrl} sandbox="allow-scripts" />
+      {srcDoc != null || frameSrc || blobUrl ? (
+        <iframe
+          className="preview-frame"
+          title="Project preview"
+          srcDoc={srcDoc ?? undefined}
+          src={srcDoc == null ? (frameSrc ?? blobUrl ?? undefined) : undefined}
+          sandbox={srcDoc != null || frameSrc ? "allow-scripts allow-same-origin" : "allow-scripts"}
+        />
       ) : (
         <div className="preview-empty">
           {mode === "guest" ? "Start the server to see the page it serves." : "Preparing preview…"}

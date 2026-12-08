@@ -40,6 +40,10 @@ upstream URLs.
 - MicroPython (python3) — https://github.com/micropython/micropython
 - QuickJS (qjs) — https://bellard.org/quickjs/
 - Lua (lua) — https://www.lua.org/
+- Node.js 22 musl, the Go toolchain, Alpine `libgcc`, and prebuilt npm
+  packs (Express, Vite, Next.js) are downloaded by
+  `scripts/fetch-runtimes.mjs` into the Pages build. They are not
+  committed. Licences are listed in `apps/web/public/runtimes/NOTICE`.
 
 ## Other dependencies
 
