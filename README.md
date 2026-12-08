@@ -154,7 +154,13 @@ with that path as `base` / `basePath`, so their client, navigation,
 and API routes stay inside the worker's scope. The browser cannot open
 a WebSocket into the guest; the preview document uses a small socket
 shim and the page carries the HMR protocol over the guest's TCP port.
-If no hot update arrives, the preview reloads. `next/font/google` is
+If no hot update arrives, the preview reloads. **Run** opens the
+terminal, types the real command (`node …/vite.js`, `next dev`, `go run`,
+and the rest), and streams the guest's output. The status bar shows the
+running task. **Stop** sends Ctrl+C. A second terminal tab is a free
+shell. When the port accepts a connection, a toast offers **Open in
+preview**. On a phone or tablet the activity bar collapses, and Editor,
+Preview, and Terminal are tabs. `next/font/google` is
 omitted because the guest has no network; image optimization is off so
 the logo does not need `sharp`.
 

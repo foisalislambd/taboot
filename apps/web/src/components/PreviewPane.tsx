@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inlineStaticSite } from "@taboot/kernel";
-import type { ProjectFiles, ProjectTemplate, Subprocess, TabootSession } from "@taboot/kernel";
+import type { ProjectFiles, ProjectTemplate, TabootSession } from "@taboot/kernel";
 import { activatePreview, guestPreviewBase, guestPreviewUrl, previewProxyReady } from "../lib/previewProxy";
-import { commandWithGuestEnv, prepareTemplate } from "../lib/runtimes";
 
 interface Props {
   session: TabootSession;
   files: ProjectFiles;
   filesVersion: number;
   template: ProjectTemplate | null;
-  /** Incremented by Run to start the guest server. */
+  /** Incremented by Run. The terminal owns the process; this pane waits for the port. */
   launchId: number;
   onStatus?: (line: string) => void;
+  /** The guest accepted a connection. */
+  onReady?: (port: number) => void;
+  onStart?: () => void;
+  onStop?: () => void;
 }
 
 type Status = "idle" | "starting" | "serving" | "error";
@@ -23,7 +26,7 @@ type Status = "idle" | "starting" | "serving" | "error";
  *   to the guest, so a Next or Vite dev server is a real page.
  * - Static: index.html with no server is rendered from the files.
  */
-export default function PreviewPane({ session, files, filesVersion, template, launchId, onStatus }: Props) {
+export default function PreviewPane({ session, files, filesVersion, template, launchId, onStatus, onReady, onStart, onStop }: Props) {
   const server = template?.server ?? null;
   const hasIndex = files.listFiles().includes("index.html");
   const mode = server ? "guest" : hasIndex ? "static" : "none";
@@ -37,11 +40,11 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   }, [message]);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const procRef = useRef<Subprocess | null>(null);
   const blobRef = useRef<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const startGenRef = useRef(0);
-  const serverLogRef = useRef<string[]>([]);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   const setBlob = useCallback((url: string | null) => {
     if (blobRef.current) URL.revokeObjectURL(blobRef.current);
@@ -77,111 +80,69 @@ export default function PreviewPane({ session, files, filesVersion, template, la
     }
   }, [server]);
 
-  const startServer = useCallback(async () => {
+  const waitForServer = useCallback(async () => {
     if (!server) return;
     const gen = ++startGenRef.current;
     setStatus("starting");
-    setMessage(`Starting: ${server.command} (guest port ${server.port})`);
-    serverLogRef.current = [];
-    try {
-      let command = server.command.replaceAll("{base}", guestPreviewBase(server.port));
-      if (template) {
-        const env = await prepareTemplate(session, files, template, (line) => {
-          if (gen === startGenRef.current) setMessage(line.trim());
-        });
+    setMessage(`Waiting for the terminal task on guest port ${server.port}…`);
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 180; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (gen !== startGenRef.current) return;
+      try {
+        const probe = (server.paths ?? "strip") === "full" ? `${guestPreviewBase(server.port)}/` : "/";
+        const response = await session.fetchGuest(server.port, probe);
         if (gen !== startGenRef.current) return;
-        command = commandWithGuestEnv(command, env);
-      }
-      if (procRef.current) await procRef.current.close().catch(() => undefined);
-      const proc = await session.spawnShellPipes(command);
-      if (gen !== startGenRef.current) {
-        await proc.close().catch(() => undefined);
-        return;
-      }
-      procRef.current = proc;
-      const keep = (stream: ReadableStream<Uint8Array>) => {
-        const decoder = new TextDecoder();
-        stream
-          .pipeTo(
-            new WritableStream({
-              write: (chunk) => {
-                const text = decoder.decode(chunk, { stream: true });
-                serverLogRef.current = [...serverLogRef.current, text].slice(-50);
-              },
-            }),
-          )
-          .catch(() => undefined);
-      };
-      keep(proc.stdout);
-      keep(proc.stderr);
-      let lastError: unknown = null;
-      for (let attempt = 0; attempt < 180; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        if (gen !== startGenRef.current) return;
-        try {
-          const probe = (server.paths ?? "strip") === "full" ? `${guestPreviewBase(server.port)}/` : "/";
-          const response = await session.fetchGuest(server.port, probe);
-          if (gen !== startGenRef.current) return;
-          if (response.status >= 500) throw new Error(`Guest returned ${response.status}`);
-          const proxied = await previewProxyReady();
-          if (!proxied) {
-            setStatus("error");
-            setMessage("The preview service worker is not controlling this page. Reload the tab and run again.");
-            return;
-          }
-          const forward = server.paths ?? "strip";
-          activatePreview({ port: server.port, forward });
-          if (gen !== startGenRef.current) return;
-          setBlob(null);
-          setFrameSrc(guestPreviewUrl(server.port, server.paths ?? "strip"));
-          setStatus("serving");
-          setMessage(
-            server.hmr
-              ? `Served by the guest on port ${server.port}. Edits hot-update through the dev server.`
-              : `Served by the guest on port ${server.port}. Edits reload the preview.`,
-          );
+        if (response.status >= 500) throw new Error(`Guest returned ${response.status}`);
+        const proxied = await previewProxyReady();
+        if (!proxied) {
+          setStatus("error");
+          setMessage("The preview service worker is not controlling this page. Reload the tab and run again.");
           return;
-        } catch (error) {
-          lastError = error;
         }
+        const forward = server.paths ?? "strip";
+        activatePreview({ port: server.port, forward });
+        if (gen !== startGenRef.current) return;
+        setBlob(null);
+        setFrameSrc(guestPreviewUrl(server.port, server.paths ?? "strip"));
+        setStatus("serving");
+        setMessage(
+          server.hmr
+            ? `Served by the guest on port ${server.port}. Edits hot-update through the dev server.`
+            : `Served by the guest on port ${server.port}. Edits reload the preview.`,
+        );
+        onReadyRef.current?.(server.port);
+        return;
+      } catch (error) {
+        lastError = error;
       }
-      if (gen !== startGenRef.current) return;
-      setStatus("error");
-      const logTail = serverLogRef.current.join("").trim();
-      setMessage(
-        `The server did not answer on port ${server.port}. ${lastError instanceof Error ? lastError.message : ""}` +
-          (logTail ? `\nServer output:\n${logTail}` : ""),
-      );
-    } catch (error) {
-      if (gen !== startGenRef.current) return;
-      setStatus("error");
-      setMessage(error instanceof Error ? error.message : String(error));
     }
-  }, [server, session, files, template, setBlob]);
+    if (gen !== startGenRef.current) return;
+    setStatus("error");
+    setMessage(
+      `The server did not answer on port ${server.port}. ${lastError instanceof Error ? lastError.message : "Check the terminal for the command output."}`,
+    );
+  }, [server, session, setBlob]);
 
-  const stopServer = useCallback(async () => {
+  const stopServer = useCallback(() => {
     startGenRef.current++;
     activatePreview(null);
-    await procRef.current?.close().catch(() => undefined);
-    procRef.current = null;
     setStatus("idle");
     setMessage("Server stopped.");
-    setBlob(null);
-    setFrameSrc(null);
-  }, [setBlob]);
+    onStop?.();
+  }, [onStop]);
 
   useEffect(
     () => () => {
       startGenRef.current++;
       activatePreview(null);
-      void procRef.current?.close().catch(() => undefined);
       if (blobRef.current) URL.revokeObjectURL(blobRef.current);
     },
     [],
   );
 
-  const startRef = useRef(startServer);
-  startRef.current = startServer;
+  const startRef = useRef(waitForServer);
+  startRef.current = waitForServer;
   useEffect(() => {
     if (!launchId || mode !== "guest") return;
     void startRef.current();
@@ -239,7 +200,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
         {mode === "guest" && (
           <span className="preview-actions">
             {status !== "serving" && status !== "starting" ? (
-              <button type="button" className="mini" onClick={() => void startServer()}>
+              <button type="button" className="mini" onClick={() => onStart?.()}>
                 Start server
               </button>
             ) : (
@@ -247,7 +208,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
                 <button type="button" className="mini" onClick={() => reloadFrame()}>
                   Refresh
                 </button>
-                <button type="button" className="mini" onClick={() => void stopServer()}>
+                <button type="button" className="mini" onClick={() => stopServer()}>
                   Stop
                 </button>
               </>

@@ -32,6 +32,7 @@ import OutputPane from "./components/OutputPane";
 import PreviewPane from "./components/PreviewPane";
 import QuickOpen from "./components/QuickOpen";
 import SettingsPanel from "./components/SettingsPanel";
+import TaskTerminal, { type TaskRunner } from "./components/TaskTerminal";
 import TerminalPane from "./components/TerminalPane";
 import WelcomeScreen from "./components/WelcomeScreen";
 import { defaultWispUrl } from "./config";
@@ -39,10 +40,42 @@ import { explainKernelDistroError } from "./lib/distroSource";
 import { importGithub } from "./lib/githubImport";
 import { ingestFileList, ingestZip } from "./lib/ingest";
 import { resolveDistroUrl } from "./lib/loadDistro";
-import { bindPreviewSession } from "./lib/previewProxy";
-import { applyGuestEnv, prepareTemplate } from "./lib/runtimes";
+import { bindPreviewSession, guestPreviewBase } from "./lib/previewProxy";
+import { commandWithGuestEnv, prepareTemplate } from "./lib/runtimes";
 import { loadJSON, loadSettings, saveJSON, type TabootSettings } from "./lib/storage";
 import { zipStore } from "./lib/zip";
+
+function useNarrow(): boolean {
+  const query = "(max-width: 1100px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
+function commandOf(plan: RunPlan): string {
+  if (plan.kind === "shell") return plan.command;
+  return [plan.file, ...plan.args.map(shellQuote)].filter((part) => part.length > 0).join(" ");
+}
+
+function describeBoot(progress: { stage: string; what?: string; loaded?: number; total?: number }): string {
+  if (progress.stage === "download") {
+    const total = progress.total ?? 0;
+    const loaded = progress.loaded ?? 0;
+    const pct = total > 0 ? ` ${Math.min(100, Math.round((loaded / total) * 100))}%` : "";
+    return `Downloading ${progress.what ?? "files"}${pct}`;
+  }
+  if (progress.stage === "compile" || progress.stage === "compiled") return "Compiling the kernel…";
+  if (progress.stage === "memory") return "Reserving guest memory…";
+  if (progress.stage === "instantiate") return "Starting the kernel…";
+  if (progress.stage === "start") return "Booting Linux…";
+  if (progress.stage === "worker") return "Starting the kernel worker…";
+  return progress.stage;
+}
 
 function planForRun(template: ProjectTemplate | null, projectPath: string, files: ProjectFiles): RunPlan {
   const guestPath = `${WORK_DIR}${normalizeProjectPath(projectPath)}`;
@@ -133,6 +166,15 @@ export default function App() {
   const [running, setRunning] = useState(false);
   const [exitInfo, setExitInfo] = useState<string | null>(null);
   const runRef = useRef<RunHandle | null>(null);
+  const taskRunnerRef = useRef<TaskRunner | null>(null);
+  const [taskRunId, setTaskRunId] = useState(0);
+  const [stopId, setStopId] = useState(0);
+  const [termTab, setTermTab] = useState<"shell" | "task">("shell");
+  const [portToast, setPortToast] = useState<number | null>(null);
+  const [mobilePane, setMobilePane] = useState<"editor" | "preview" | "panel">("editor");
+  const [activityOpen, setActivityOpen] = useState(true);
+  const narrow = useNarrow();
+  const runRefFn = useRef<() => void>(() => undefined);
 
   const refreshFiles = useCallback(() => {
     const list = files.listFiles();
@@ -145,9 +187,12 @@ export default function App() {
 
   const stopRun = useCallback(() => {
     const handle = runRef.current;
-    if (!handle) return;
-    handle.cancelled = true;
-    handle.streaming?.stop();
+    if (handle) {
+      handle.cancelled = true;
+      handle.streaming?.stop();
+    }
+    setStopId((value) => value + 1);
+    setRunning(false);
   }, []);
 
   const boot = useCallback(
@@ -182,7 +227,7 @@ export default function App() {
           files,
           restore,
           onProgress: (p) => {
-            if (gen === bootGenRef.current) setProgress(String(p.stage));
+            if (gen === bootGenRef.current) setProgress(describeBoot(p));
           },
           log: (message) => console.debug("[taboot]", message),
         });
@@ -251,6 +296,13 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (narrow) {
+      setSide(null);
+      setActivityOpen(true);
+    }
+  }, [narrow]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
@@ -273,6 +325,11 @@ export default function App() {
         event.preventDefault();
         setPanelOpen((value) => !value);
         setPanelTab("terminal");
+        setTermTab("shell");
+      } else if (event.key === "F5") {
+        event.preventDefault();
+        if (event.shiftKey) stopRun();
+        else runRefFn.current();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -457,51 +514,53 @@ export default function App() {
     });
   };
 
-  const run = async () => {
+  const appendOutput = useCallback((text: string) => {
+    setOutput((prev) => [...prev.slice(-400), text]);
+  }, []);
+
+  const run = () => {
     const current = sessionRef.current;
-    const template = templateId ? (templateById(templateId) ?? null) : null;
-    if (!current || running) return;
-    if (template?.server) {
-      setShowPreview(true);
-      setLaunchId((value) => value + 1);
+    const templateNow = templateId ? (templateById(templateId) ?? null) : null;
+    const file = activeFile;
+    if (!current) return;
+    if (!templateNow?.server && !file) return;
+    const launch = () => {
+      taskRunnerRef.current = async (write) => {
+        if (templateNow) {
+          write("Preparing the guest. Toolchains come from this site. The guest has no network, so this is not npm install.\n");
+          const env = await prepareTemplate(current, files, templateNow, write);
+          if (templateNow.server) {
+            const command = templateNow.server.command.replaceAll("{base}", guestPreviewBase(templateNow.server.port));
+            return commandWithGuestEnv(command, env);
+          }
+          if (!file) throw new Error("Open a file to run.");
+          return commandWithGuestEnv(commandOf(planForRun(templateNow, file, files)), env);
+        }
+        if (!file) throw new Error("Open a file to run.");
+        return commandOf(planForRun(null, file, files));
+      };
+      setOutput([]);
+      setExitInfo(null);
+      setRunning(true);
+      setPanelOpen(true);
+      setPanelTab("terminal");
+      setTermTab("task");
+      setPanelHeight((height) => Math.max(height, 260));
+      if (narrow) setMobilePane("panel");
+      if (templateNow?.server) {
+        setShowPreview(true);
+        setPortToast(null);
+      }
+      setTaskRunId((value) => value + 1);
+    };
+    if (running) {
+      setStopId((value) => value + 1);
+      window.setTimeout(launch, 450);
       return;
     }
-    if (!activeFile) return;
-    const handle: RunHandle = { streaming: null, cancelled: false };
-    runRef.current = handle;
-    setOutput([]);
-    setExitInfo(null);
-    setRunning(true);
-    setPanelTab("output");
-    try {
-      const env = template
-        ? await prepareTemplate(current, files, template, (line) => {
-            if (runRef.current === handle) setOutput((prev) => [...prev.slice(-400), line]);
-          })
-        : { path: "", libs: false };
-      if (handle.cancelled) return;
-      const plan = applyGuestEnv(planForRun(template, activeFile, files), env);
-      const streaming = await current.runPlanStreaming(plan, (_stream, text) => {
-        if (runRef.current === handle) setOutput((prev) => [...prev.slice(-400), text]);
-      });
-      handle.streaming = streaming;
-      if (handle.cancelled) streaming.stop();
-      const end = await streaming.done;
-      if (runRef.current !== handle) return;
-      setExitInfo(
-        end.type === "exit" ? `exit code ${end.code ?? 0}` : end.type === "signal" ? `signal ${end.signal}` : end.type,
-      );
-    } catch (runError) {
-      if (runRef.current !== handle) return;
-      setOutput((prev) => [...prev, `\n${runError instanceof Error ? runError.message : String(runError)}\n`]);
-      setExitInfo("failed to start");
-    } finally {
-      if (runRef.current === handle) {
-        runRef.current = null;
-        setRunning(false);
-      }
-    }
+    launch();
   };
+  runRefFn.current = run;
 
   const saveSnapshot = async () => {
     const current = sessionRef.current;
@@ -597,8 +656,11 @@ export default function App() {
     if (!overlay) return screen;
   }
 
+  const narrowClass = narrow ? `is-narrow pane-${mobilePane}` : "";
+  const activityClass = activityOpen ? "" : "activity-collapsed";
+
   return (
-    <div className="workbench">
+    <div className={`workbench ${narrowClass} ${activityClass}`.trim()}>
       {picker && (
         <WelcomeScreen
           booting={false}
@@ -656,6 +718,26 @@ export default function App() {
           </button>
         </div>
       )}
+      {portToast != null && (
+        <div className="port-toast" role="status">
+          <strong>Port {portToast}</strong>
+          <span>is listening in the guest.</span>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setShowPreview(true);
+              if (narrow) setMobilePane("preview");
+              setPortToast(null);
+            }}
+          >
+            Open in preview
+          </button>
+          <button type="button" className="mini" onClick={() => setPortToast(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       <div className="workbench-body">
         <nav className="activity-bar" aria-label="Activity">
           <button type="button" className={side === "explorer" ? "active" : ""} aria-label="Explorer" title="Explorer" onClick={() => setSide((value) => (value === "explorer" ? null : "explorer"))}>
@@ -670,6 +752,9 @@ export default function App() {
           <span className="activity-spacer" />
           <button type="button" className={side === "settings" ? "active" : ""} aria-label="Settings" title="Settings" onClick={() => setSide((value) => (value === "settings" ? null : "settings"))}>
             <span className="codicon codicon-settings-gear" aria-hidden="true" />
+          </button>
+          <button type="button" className="activity-collapse" aria-label={activityOpen ? "Hide activity bar" : "Show activity bar"} title="Activity bar" onClick={() => setActivityOpen((value) => !value)}>
+            {activityOpen ? "«" : "»"}
           </button>
         </nav>
         {side === "explorer" && (
@@ -724,6 +809,33 @@ export default function App() {
           </aside>
         )}
         <div className="editor-column">
+          <div className="narrow-switch" role="tablist" aria-label="Workbench panes">
+            <button type="button" role="tab" aria-selected={mobilePane === "editor"} onClick={() => setMobilePane("editor")}>
+              Editor
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === "preview"}
+              onClick={() => {
+                setShowPreview(true);
+                setMobilePane("preview");
+              }}
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === "panel"}
+              onClick={() => {
+                setPanelOpen(true);
+                setMobilePane("panel");
+              }}
+            >
+              Terminal
+            </button>
+          </div>
           <div className="editor-row">
             <div className="editor-stack">
               <div className="editor-tabs" role="tablist" aria-label="Open files">
@@ -771,15 +883,12 @@ export default function App() {
                 >
                   Reset template
                 </button>
-                {running ? (
-                  <button type="button" className="danger" onClick={stopRun}>
-                    Stop
-                  </button>
-                ) : (
-                  <button type="button" className="primary" disabled={!canRun} onClick={() => void run()}>
-                    Run
-                  </button>
-                )}
+                <button type="button" className="primary" disabled={!canRun} title="Run (F5)" onClick={() => run()}>
+                  Run
+                </button>
+                <button type="button" className="danger" disabled={!running} title="Stop the task (Ctrl+C)" onClick={stopRun}>
+                  Stop
+                </button>
               </div>
               <EditorPane
                 path={activeFile}
@@ -805,12 +914,14 @@ export default function App() {
                   template={template}
                   launchId={launchId}
                   onStatus={setBootLine}
+                  onStart={() => run()}
+                  onStop={stopRun}
+                  onReady={(port) => setPortToast(port)}
                 />
               </aside>
             )}
           </div>
-          {panelOpen && (
-          <section className="panel" aria-label="Panel" style={{ height: panelHeight }}>
+          <section className={panelOpen ? "panel" : "panel panel-closed"} aria-label="Panel" style={panelOpen ? { height: panelHeight } : undefined}>
             <div
               className="resizer horizontal"
               onMouseDown={(event) => {
@@ -825,28 +936,65 @@ export default function App() {
                 window.addEventListener("mouseup", up);
               }}
             />
-            <div className="panel-tabs" role="tablist">
-              <button type="button" className={panelTab === "terminal" ? "active" : ""} onClick={() => setPanelTab("terminal")}>
+            <div className="panel-tabs" role="tablist" aria-label="Panel">
+              <button type="button" role="tab" aria-selected={panelTab === "terminal"} className={panelTab === "terminal" ? "active" : ""} onClick={() => setPanelTab("terminal")}>
                 <span className="codicon codicon-terminal" aria-hidden="true" /> Terminal
               </button>
-              <button type="button" className={panelTab === "output" ? "active" : ""} onClick={() => setPanelTab("output")}>
+              <button type="button" role="tab" aria-selected={panelTab === "output"} className={panelTab === "output" ? "active" : ""} onClick={() => setPanelTab("output")}>
                 <span className="codicon codicon-output" aria-hidden="true" /> Output
               </button>
+              {panelTab === "terminal" && (
+                <span className="term-tabs" role="tablist" aria-label="Terminals">
+                  <button type="button" role="tab" aria-selected={termTab === "shell"} className={termTab === "shell" ? "active" : ""} onClick={() => setTermTab("shell")}>
+                    shell
+                  </button>
+                  <button type="button" role="tab" aria-selected={termTab === "task"} className={termTab === "task" ? "active" : ""} onClick={() => setTermTab("task")}>
+                    {running ? "dev server" : "task"}
+                  </button>
+                </span>
+              )}
+              <span className="toolbar-spacer" />
+              {running && (
+                <button type="button" className="danger mini" onClick={stopRun} title="Ctrl+C">
+                  Stop
+                </button>
+              )}
             </div>
             <div className="panel-body">
-              <div hidden={panelTab !== "terminal"}>{session && <TerminalPane session={session} />}</div>
+              <div hidden={panelTab !== "terminal" || termTab !== "shell"}>
+                {session && <TerminalPane session={session} active={panelOpen && panelTab === "terminal" && termTab === "shell"} />}
+              </div>
+              <div hidden={panelTab !== "terminal" || termTab !== "task"}>
+                {session && taskRunId > 0 && (
+                  <TaskTerminal
+                    session={session}
+                    runId={taskRunId}
+                    stopId={stopId}
+                    active={panelOpen && panelTab === "terminal" && termTab === "task"}
+                    runnerRef={taskRunnerRef}
+                    onRunning={setRunning}
+                    onText={appendOutput}
+                    onCommand={() => {
+                      const current = templateId ? (templateById(templateId) ?? null) : null;
+                      if (current?.server) setLaunchId((value) => value + 1);
+                    }}
+                  />
+                )}
+              </div>
               <div hidden={panelTab !== "output"}>
                 <OutputPane lines={output} running={running} exitInfo={exitInfo} onClear={() => setOutput([])} />
               </div>
             </div>
           </section>
-          )}
         </div>
       </div>
       <footer className="statusbar">
-        <span className="status-dot" title="Guest running" />
+        <span className={running ? "status-dot status-busy" : "status-dot"} title={running ? "Task running" : "Guest running"} />
         <span>{settings.distro} guest</span>
         <span>{template?.name ?? "No template"}</span>
+        <span className="status-task" role="status">
+          {running ? `Running: ${template?.name ?? "task"}` : "No task"}
+        </span>
         {bootLine && <span className="status-progress">{bootLine}</span>}
         <span className="toolbar-spacer" />
         <button type="button" onClick={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}>

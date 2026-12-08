@@ -142,9 +142,13 @@ async function openSocket(
     }
   }
   if (!head || !/^HTTP\/1\.[01] 101\b/.test(head)) {
+    const reason = head ? head.split("\r\n")[0] : "no websocket upgrade";
+    const log = ((window as Window & { __tabootHmrLog?: string[] }).__tabootHmrLog ??= []);
+    log.push(`${path} ${reason}`);
+    console.info("[taboot-hmr]", path, reason);
     events.onError();
     await socket.close().catch(() => undefined);
-    throw new Error(head ? head.split("\r\n")[0] : "no websocket upgrade");
+    throw new Error(reason);
   }
   const accepted = /sec-websocket-protocol:\s*([^\r]+)/i.exec(head)?.[1]?.trim() || protocol;
   let closed = false;
