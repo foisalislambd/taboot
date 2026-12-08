@@ -111,6 +111,12 @@ jobs:
           VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
         run: |
           npm ci
+          # @taboot/mcp typechecks and tests against @taboot/kernel's
+          # BUILT types (dist/index.d.ts); a clean checkout has no dist
+          # yet, so the kernel must be built before typecheck/test.
+          # (Round-3 audit: the first real release run failed exactly
+          # here — TS2307 in packages/mcp.)
+          npm run build -w @taboot/kernel
           npm run typecheck
           npm test
           npm run build

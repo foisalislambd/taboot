@@ -18,6 +18,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # @taboot/mcp typechecks/tests against @taboot/kernel's built
+      # types; a clean checkout has no dist yet — build the kernel first.
+      - run: npm run build -w @taboot/kernel
       - run: npm run typecheck
       # npm test already includes the release-logic and bundle tests
       # (scripts/*.test.mjs) — running them again here was a duplicate.
