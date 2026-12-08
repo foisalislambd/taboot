@@ -26,5 +26,10 @@ jobs:
       # (scripts/*.test.mjs) — running them again here was a duplicate.
       - run: npm test
       - run: npm run build
+      # The bin smoke packs @taboot/distro-alpine, whose prepack guard
+      # (rightly) refuses an image-less pack — and a clean checkout has
+      # no image (gitignored). Fetch it with the repo's machinery.
+      - name: Fetch the Alpine image for the bin smoke
+        run: node scripts/fetch-distro.mjs --dir packages/distro-alpine
       - name: Bin install-and-run smoke (packs + installs the artifacts)
         run: npm run test:bin
