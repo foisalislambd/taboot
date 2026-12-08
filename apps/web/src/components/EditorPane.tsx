@@ -66,8 +66,8 @@ export default function EditorPane({ path, content, paths, onChange }: Props) {
       model = monaco.editor.createModel(content, detectLanguage(path).monacoLanguage, uri);
       modelsRef.current.add(uri);
     } else if (model.getValue() !== content) {
-      // External change to the open file (AI write, guest write,
-      // template replace): sync it in, guarded so it is not echoed
+      // External change to the open file (guest write, host-side
+      // tool write, template replace): sync it in, guarded so it is not echoed
       // back as a user edit.
       suppressRef.current = true;
       model.setValue(content);

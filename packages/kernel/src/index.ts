@@ -28,8 +28,11 @@ export {
 export {
   TabootSession,
   WORK_DIR,
+  bootShape,
+  networkNeedsPolicy,
   resetPersistentDisk,
   type BootOptions,
+  type BootShape,
   type ExecResult,
   type Pty,
   type Subprocess,

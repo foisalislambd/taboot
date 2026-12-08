@@ -67,7 +67,9 @@ step — the image is never in git.
 
 GitHub Packages requires the package scope to match the repository
 owner, so the GitHub Packages copies are published from temporary
-copies with the name rewritten to `@<owner>/…`. The owner is read from
+copies with the name rewritten to `@<owner>/…` — including intra-repo
+dependency names, so `@<owner>/mcp` depends on `@<owner>/kernel`,
+not on the npmjs scope. The owner is read from
 `${{ github.repository_owner }}` at run time and lowercased (npm
 scopes are lowercase) — if the repo moves to an organization, the
 scope follows automatically. Bin entries are kept on both registries:

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   compareSemver,
   compareVersions,
@@ -9,6 +12,10 @@ import {
   parseVersion,
   versionFromMarkdown,
 } from "./check-release.mjs";
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "check-release.mjs");
+const runCli = (args, input = "") =>
+  spawnSync(process.execPath, [SCRIPT, ...args], { input, encoding: "utf8" });
 
 test("parseVersion accepts optional v prefix", () => {
   assert.deepEqual(parseVersion("1.2.3"), [1, 2, 3]);
@@ -70,6 +77,36 @@ test("decide throws loudly for invalid latest and missing current", () => {
   assert.throws(() => decide("0.1.0", "distros-v1"), /not a version/);
   assert.throws(() => decide(null, "none"), /does not contain a version line/);
   assert.throws(() => decide("", "none"), /does not contain a version line/);
+});
+
+test("latestVersionTag: bare tags, build metadata, same-core prerelease vs release", () => {
+  assert.equal(latestVersionTag(["0.5.0", "v0.4.0"]), "0.5.0"); // bare (no-v) tags count
+  assert.equal(latestVersionTag(["v1.0.0+build5", "v0.9.0"]), "1.0.0"); // build metadata ignored, per semver
+  assert.equal(latestVersionTag(["v1.0.0-rc.1", "v1.0.0"]), "1.0.0"); // release outranks its prerelease
+  assert.equal(latestVersionTag(["v1.0.0", "v1.0.0-rc.1"]), "1.0.0");
+});
+
+test("CLI --latest-from-stdin: empty, non-version-only, CRLF and padded input", () => {
+  const empty = runCli(["--latest-from-stdin"], "");
+  assert.equal(empty.status, 0);
+  assert.deepEqual(JSON.parse(empty.stdout), { latest: null });
+
+  const nonVersion = runCli(["--latest-from-stdin"], "distros-v1\n");
+  assert.deepEqual(JSON.parse(nonVersion.stdout), { latest: null });
+
+  const crlf = runCli(["--latest-from-stdin"], "v0.7.0\r\n v0.6.0 \n");
+  assert.deepEqual(JSON.parse(crlf.stdout), { latest: "0.7.0" });
+
+  const mixed = runCli(["--latest-from-stdin"], "v0.3.0\nfoo\n1.2\nv0.10.0-alpha\ndistros-v1\n");
+  assert.deepEqual(JSON.parse(mixed.stdout), { latest: "0.10.0-alpha" });
+});
+
+test("CLI: a missing --latest value fails loudly (exit 1), never a silent release", () => {
+  const noFlag = runCli([]);
+  assert.equal(noFlag.status, 1);
+  assert.match(noFlag.stderr, /--latest/);
+  const noValue = runCli(["--latest"]);
+  assert.equal(noValue.status, 1);
 });
 
 test("versionFromMarkdown: exact-line rule, first wins, CRLF tolerated", () => {

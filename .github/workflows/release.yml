@@ -55,7 +55,7 @@ jobs:
           # releases (distros-v1) are ignored by the script; any gh/API
           # failure fails this step loudly instead of masquerading as
           # "no releases exist".
-          TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          TAGS=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
           LATEST=$(printf '%s\n' "$TAGS" | node scripts/check-release.mjs --latest-from-stdin | jq -r '.latest // "none"')
           echo "tag=$LATEST" >> "$GITHUB_OUTPUT"
           echo "Latest version release: $LATEST"
@@ -79,6 +79,12 @@ jobs:
             for (const f of ["package.json", "apps/web/package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json", "packages/mcp/package.json"]) {
               const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
               pkg.version = v;
+              // Intra-repo dependency ranges move in lockstep: without
+              // this, @taboot/mcp would keep depending on ^<old> of
+              // @taboot/kernel after a version bump.
+              if (pkg.dependencies && pkg.dependencies["@taboot/kernel"]) {
+                pkg.dependencies["@taboot/kernel"] = "^" + v;
+              }
               fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
               console.log(f, "->", v);
             }
@@ -107,7 +113,6 @@ jobs:
           npm ci
           npm run typecheck
           npm test
-          node --test scripts/check-release.test.mjs
           npm run build
 
       - name: Pack release assets
@@ -122,6 +127,7 @@ jobs:
           npm pack ./services/wisp --pack-destination release-assets
           npm pack ./packages/cli --pack-destination release-assets
           npm pack ./packages/distro-alpine --pack-destination release-assets
+          npm pack ./packages/mcp --pack-destination release-assets
           ls -la release-assets
 
       # npmjs.com via Trusted Publishing (OIDC). No NPM_TOKEN anywhere:
@@ -171,11 +177,19 @@ jobs:
             rm -rf "/tmp/ghp-$NAME"
             cp -r "$SRC" "/tmp/ghp-$NAME"
             cd "/tmp/ghp-$NAME"
-            PKG_NAME="@$OWNER/$NAME" node -e '
+            PKG_NAME="@$OWNER/$NAME" OWNER="$OWNER" node -e '
               const fs = require("fs");
               const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
               pkg.name = process.env.PKG_NAME;
               pkg.publishConfig = { registry: "https://npm.pkg.github.com", access: "public" };
+              // Intra-repo dependencies must be rewritten too, or the
+              // GitHub Packages copy of @taboot/mcp would resolve its
+              // @taboot/kernel dependency from npmjs instead of the
+              // owner-scoped mirror published alongside it.
+              if (pkg.dependencies && pkg.dependencies["@taboot/kernel"]) {
+                pkg.dependencies["@" + process.env.OWNER + "/kernel"] = pkg.dependencies["@taboot/kernel"];
+                delete pkg.dependencies["@taboot/kernel"];
+              }
               fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
             '
             printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER" > .npmrc

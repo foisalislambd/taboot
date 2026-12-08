@@ -5,7 +5,6 @@
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "bin": {
     "taboot": "./dist/index.js"
   },
@@ -37,7 +36,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/bundle-web-app.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test test/httpUtil.test.mjs",
+    "test": "tsc -p tsconfig.json && node --test test/*.test.mjs",
     "start": "node dist/index.js"
   },
   "engines": {

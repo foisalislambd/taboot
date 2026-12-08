@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { defaultWispUrl } from "../config";
 import type { TabootSettings } from "../lib/storage";
 
@@ -12,9 +12,30 @@ interface Props {
 export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onResetDisk }: Props) {
   const [draft, setDraft] = useState<TabootSettings>(settings);
   const [restoreNote, setRestoreNote] = useState("");
+  const [dirtyNote, setDirtyNote] = useState("");
+
+  // The panel stays mounted across tab switches now, so re-sync the
+  // draft whenever the committed settings change underneath it (an
+  // Apply, a boot with stored settings).
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
 
   const set = <K extends keyof TabootSettings>(key: K, value: TabootSettings[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
+
+  // Saving a snapshot or resetting the disk reboots with the COMMITTED
+  // settings; un-applied draft edits would be silently discarded by
+  // that reboot. Guard both actions instead of losing the edits.
+  const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
+  const guardDirty = (action: () => void) => () => {
+    if (dirty) {
+      setDirtyNote("You have un-applied settings changes. Apply & reboot, or discard them, first.");
+      return;
+    }
+    setDirtyNote("");
+    action();
+  };
 
   const MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
   const onRestoreFile = async (file: File | undefined, input: HTMLInputElement) => {
@@ -90,7 +111,13 @@ export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onRe
         <button type="button" className="primary" onClick={() => onReboot(draft)}>
           Apply &amp; reboot guest
         </button>
+        {dirty && (
+          <button type="button" onClick={() => setDraft(settings)}>
+            Discard changes
+          </button>
+        )}
       </div>
+      {dirtyNote && <p className="pane-note">{dirtyNote}</p>}
 
       <div className="pane-head">
         <span>Snapshot</span>
@@ -101,7 +128,7 @@ export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onRe
         Saving a snapshot stops the current guest; Taboot reboots it afterwards.
       </p>
       <div className="settings-actions">
-        <button type="button" onClick={onSaveSnapshot}>
+        <button type="button" onClick={guardDirty(onSaveSnapshot)}>
           Save snapshot…
         </button>
         <label className="file-button">
@@ -123,11 +150,11 @@ export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onRe
         <button
           type="button"
           className="danger"
-          onClick={() => {
+          onClick={guardDirty(() => {
             if (window.confirm("Delete the persistent guest disk? The guest starts fresh next boot. Project files are kept.")) {
               onResetDisk();
             }
-          }}
+          })}
         >
           Reset guest disk
         </button>

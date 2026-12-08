@@ -35,3 +35,10 @@ configured source (same-origin `/distros/`, GitHub Releases, or the
 npm CDN — see the repo's `docs/HOSTING.md`); if you self-host the image
 under the served root's `distros/` directory it is served with Range
 support by this server too.
+
+One packaging note: a tarball packed from a developer tree may bundle
+the locally fetched distro image (it sits in `apps/web/dist/distros/`
+after `npm run fetch-distro`), while release tarballs — packed from a
+clean checkout — do not, and rely on the distro URL baked into the web
+build instead. Same version, slightly different bundle contents; the
+app behaves the same either way.

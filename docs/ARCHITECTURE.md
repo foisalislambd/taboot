@@ -70,7 +70,7 @@ is a live callback object and cannot cross into a Web Worker. So:
 ### `@taboot/web` (apps/web)
 
 Vite + React + TypeScript. Boot screen (support check via
-`checkSupport()` — JSPI is a hard requirement), then the workspace:
+`checkBrowserSupport()` — JSPI is a hard requirement), then the workspace:
 file tree + Monaco, xterm.js terminal bound to a real guest pty, Run
 with streaming output, preview pane, settings.
 

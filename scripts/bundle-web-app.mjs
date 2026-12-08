@@ -28,6 +28,11 @@ if (!sourceEntry.isFile()) {
 await rm(tmp, { recursive: true, force: true });
 try {
   await cp(dist, tmp, { recursive: true, dereference: true });
+  // The distros placeholder must not ship: a stray 0-byte .gitkeep in
+  // the published bundle is junk. (The fetched image itself, when a
+  // dev tree has one, IS bundled on purpose — see packages/cli/README.md
+  // for the local-vs-release tarball difference.)
+  await rm(path.join(tmp, "distros", ".gitkeep"), { force: true });
   const copied = await stat(path.join(tmp, "index.html"));
   if (!copied.isFile()) throw new Error("copied index.html is not a file");
   await rm(target, { recursive: true, force: true });

@@ -68,7 +68,7 @@ export default function App() {
     setFileList(list);
     saveJSON("project.v1", files.toTree());
     setFilesVersion((v) => v + 1);
-    // If the open file vanished (guest/AI-side delete), do not leave the
+    // If the open file vanished (guest-side delete), do not leave the
     // editor sitting on a ghost path that typing would resurrect.
     setActiveFile((current) => (current && list.includes(current) ? current : (list[0] ?? null)));
   }, [files]);
@@ -415,8 +415,10 @@ export default function App() {
               <PreviewPane session={session} files={files} filesVersion={filesVersion} template={template} />
             </div>
           )}
-          {rightTab === "settings" && (
-            <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings">
+          {/* The settings panel also stays mounted (hidden): the
+              tab's aria-controls must always name a real element. */}
+          {session && (
+            <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden={rightTab !== "settings"}>
               <SettingsPanel
                 settings={settings}
                 onReboot={(next, restore) => {

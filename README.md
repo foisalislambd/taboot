@@ -96,6 +96,7 @@ npx @taboot/cli   # serves Taboot at http://127.0.0.1:4173 with the right header
 |---|---|
 | `apps/web` | `@taboot/web` — the Vite + React app (private; it is the deployed site) |
 | `packages/kernel` | `@taboot/kernel` — the published SDK wrapper |
+| `packages/mcp` | `@taboot/mcp` — `taboot-mcp`: the agent tools over MCP for bring-your-own-AI clients |
 | `packages/cli` | `@taboot/cli` — `npx @taboot/cli`: serve Taboot locally with the right headers |
 | `packages/distro-alpine` | `@taboot/distro-alpine` — the Alpine image as an npm asset package |
 | `services/wisp` | `@taboot/wisp` — the Wisp proxy launcher + allowlist |
@@ -107,8 +108,8 @@ npx @taboot/cli   # serves Taboot at http://127.0.0.1:4173 with the right header
 
 ```sh
 npm run typecheck   # all workspaces
-npm test            # kernel (vitest) + CLI + release-logic tests
-npm run build       # kernel → web → wisp → cli
+npm test            # kernel (vitest) + CLI + wisp + MCP + release-logic tests
+npm run build       # kernel → web → wisp → cli → mcp
 npm run smoke       # boot the real guest in Node and exercise the wrapper
 ```
 
@@ -126,9 +127,9 @@ worker. Full guide: [docs/HOSTING.md](docs/HOSTING.md).
 
 `VERSION.md` is the only place the version lives. Push a higher version
 to `main` and the release workflow tags `vX.Y.Z`, creates a GitHub
-Release with the web zip + npm tarballs, publishes the four public
+Release with the web zip + npm tarballs, publishes the five public
 packages (`@taboot/kernel`, `@taboot/wisp`, `@taboot/cli`,
-`@taboot/distro-alpine`) to npm via **Trusted Publishing (OIDC, no
+`@taboot/distro-alpine`, `@taboot/mcp`) to npm via **Trusted Publishing (OIDC, no
 token)** and to
 GitHub Packages under the repo owner's scope. Same/lower version → no
 release. The one-time npm setup is in

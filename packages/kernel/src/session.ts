@@ -44,6 +44,9 @@ export interface BootOptions {
   /**
    * Attach the persistent data disk (OPFS in worker mode, IndexedDB
    * otherwise): guest changes survive reloads. Default true.
+   * Data disks are browser stores: on Node the SDK has none, and the
+   * boot degrades — with a warning through `log` — to no data disk
+   * (see {@link TabootSession.diskBackend}, which reports null then).
    */
   persistentDisk?: boolean;
   /** Guest networking. Default: off. */
@@ -68,8 +71,10 @@ export interface BootOptions {
 export interface StreamingRun {
   /** Resolves with how the program ended. */
   done: Promise<{ type: string; code?: number; signal?: number }>;
-  /** Terminate the program. */
+  /** Terminate the program (SIGTERM; it may trap or ignore it). */
   stop: () => void;
+  /** Kill the program (SIGKILL; cannot be trapped or ignored). */
+  kill: () => void;
 }
 
 /**
@@ -80,15 +85,22 @@ export interface StreamingRun {
 export class TabootSession {
   readonly vm: KernelHandle;
   readonly files: ProjectFiles;
+  /**
+   * The data-disk backend this session actually booted with ("opfs" or
+   * "idb"), or null when no persistent disk was attached. Pass it to
+   * {@link resetPersistentDisk} — resetting the other store would leave
+   * the real disk untouched.
+   */
+  readonly diskBackend: "opfs" | "idb" | null;
 
-  private constructor(vm: KernelHandle, files: ProjectFiles) {
+  private constructor(vm: KernelHandle, files: ProjectFiles, diskBackend: "opfs" | "idb" | null) {
     this.vm = vm;
     this.files = files;
+    this.diskBackend = diskBackend;
   }
 
   static async boot(options: BootOptions): Promise<TabootSession> {
     const files = options.files ?? new ProjectFiles();
-    const worker = options.worker ?? true;
     const persistentDisk = options.persistentDisk ?? true;
 
     let restore: KernelSnapshot | undefined;
@@ -111,28 +123,49 @@ export class TabootSession {
     // the data-disk backend: OPFS disks only work in worker mode, and an
     // inline boot handed an OPFS spec silently falls back to a throwaway
     // in-memory disk — persistence would vanish without any error.
-    const effectiveWorker = needsPolicy ? false : worker;
+    const shape = bootShape(options);
+    const effectiveWorker = shape.worker;
     const effectiveDisks = persistentDisk
       ? [
           {
             kind: "data" as const,
             template: "bundled" as const,
-            backend: effectiveWorker ? ("opfs" as const) : ("idb" as const),
+            backend: shape.diskBackend,
           },
         ]
       : [];
+    const createVm = async (disks: typeof effectiveDisks): Promise<KernelHandle> => {
+      if (needsPolicy && network.mode === "wisp") {
+        const backend = buildWispBackend(network.servers, network.allowlist ?? DEFAULT_ALLOWLIST);
+        return createKernel({ ...base, disks, net: backend, worker: false });
+      }
+      if (network.mode === "wisp") {
+        const servers = typeof network.servers === "string" ? network.servers : [...network.servers];
+        const spec: NetSpec = { kind: "net", backend: { kind: "wisp", servers } };
+        return createKernel({ ...base, disks, net: spec, worker: effectiveWorker });
+      }
+      return createKernel({ ...base, disks, worker: effectiveWorker });
+    };
     let vm: KernelHandle;
-    if (needsPolicy && network.mode === "wisp") {
-      const backend = buildWispBackend(network.servers, network.allowlist ?? DEFAULT_ALLOWLIST);
-      vm = await createKernel({ ...base, disks: effectiveDisks, net: backend, worker: false });
-    } else if (network.mode === "wisp") {
-      const servers = typeof network.servers === "string" ? network.servers : [...network.servers];
-      const spec: NetSpec = { kind: "net", backend: { kind: "wisp", servers } };
-      vm = await createKernel({ ...base, disks: effectiveDisks, net: spec, worker: effectiveWorker });
-    } else {
-      vm = await createKernel({ ...base, disks: effectiveDisks, worker: effectiveWorker });
+    let diskBackend: "opfs" | "idb" | null = persistentDisk ? shape.diskBackend : null;
+    try {
+      vm = await createVm(effectiveDisks);
+    } catch (error) {
+      // Data disks are browser stores (OPFS/IndexedDB): on Node the SDK
+      // refuses them outright ("disk kind \"data\" is not available on
+      // this platform"). Degrading SILENTLY is not an option — but
+      // neither is making persistentDisk: true unusable for every Node
+      // consumer (the MCP server included). Retry without the disk and
+      // say so loudly through the host's log.
+      const message = error instanceof Error ? error.message : String(error);
+      if (effectiveDisks.length === 0 || !/not available on this platform/i.test(message)) throw error;
+      options.log?.(
+        "taboot: persistent data disk is not available on this platform (browser stores only); booting without it — guest disk changes will not persist.",
+      );
+      vm = await createVm([]);
+      diskBackend = null;
     }
-    return new TabootSession(vm, files);
+    return new TabootSession(vm, files, diskBackend);
   }
 
   /** Run a program on pipes and collect its output. */
@@ -262,6 +295,9 @@ export class TabootSession {
       stop: () => {
         proc.kill("SIGTERM");
       },
+      kill: () => {
+        proc.kill("SIGKILL");
+      },
     };
   }
 
@@ -304,11 +340,33 @@ export class TabootSession {
   }
 }
 
-function networkNeedsPolicy(network: Extract<NetworkConfig, { mode: "wisp" }>): boolean {
+export function networkNeedsPolicy(network: Extract<NetworkConfig, { mode: "wisp" }>): boolean {
   // A policy is only needed when an allowlist applies: the caller's list,
   // or the default list when none was given. An explicit empty list
   // means "no allowlist", which the worker-mode spec can carry.
   return network.allowlist === undefined || network.allowlist.length > 0;
+}
+
+export interface BootShape {
+  /** The worker flag the boot will actually use (after policy forcing). */
+  worker: boolean;
+  /** The data-disk backend that pairs with that worker flag. */
+  diskBackend: "opfs" | "idb";
+}
+
+/**
+ * The effective boot shape for a set of {@link BootOptions}: whether the
+ * kernel will really run in a worker, and which data-disk backend that
+ * implies. Pure and exported so hosts can know — without booting —
+ * which store {@link resetPersistentDisk} must target (a live session
+ * also reports it as {@link TabootSession.diskBackend}).
+ */
+export function bootShape(options: Pick<BootOptions, "worker" | "network">): BootShape {
+  const requestedWorker = options.worker ?? true;
+  const network = options.network ?? { mode: "off" as const };
+  const needsPolicy = network.mode === "wisp" && networkNeedsPolicy(network);
+  const worker = needsPolicy ? false : requestedWorker;
+  return { worker, diskBackend: worker ? "opfs" : "idb" };
 }
 
 /**
