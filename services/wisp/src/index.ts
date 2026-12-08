@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 
 /**
- * Taboot's Wisp service is a *launcher*, not a reimplementation.
+ * Taboot's Wisp service is a *launcher*, not a reimplementation — and
+ * NOT an enforcing proxy.
  *
  * Why: no maintained Wisp server package is published on npm (checked
  * 2026-12-08: @mercuryworkshop/wisp-server-node, wisp-server,
@@ -17,7 +18,17 @@ import { fileURLToPath } from "node:url";
  *
  *   1. serves /healthz and /config (the allowlist) for operators, and
  *   2. spawns the upstream Wisp server command you configure with
- *      WISP_UPSTREAM_CMD, supervising it (restart on exit).
+ *      WISP_UPSTREAM_CMD, supervising it (backoff restart, signal
+ *      forwarding, honest health reporting).
+ *
+ * IMPORTANT — the allowlist: this launcher does NOT enforce
+ * allowlist.json on guest traffic (it proxies nothing). It exports the
+ * list to the upstream process as $TABOOT_ALLOWLIST (JSON) and
+ * $TABOOT_ALLOWLIST_PATH, and serves it at /config, so an upstream that
+ * supports host filtering can apply it. An upstream that ignores it is
+ * an OPEN proxy: only deploy one that enforces your policy, and note
+ * the guest-side policyBackend allowlist in @taboot/kernel also guards
+ * browser guests regardless of the proxy.
  *
  * Example (Python reference server, from wisp-server-python):
  *   WISP_UPSTREAM_CMD="wisp-server --host 127.0.0.1 --port 6001" npm start
@@ -26,52 +37,165 @@ import { fileURLToPath } from "node:url";
  * endpoint setting at wss://<your host>/.
  */
 
-const port = Number(process.env.PORT ?? 8080);
+function parsePort(raw: string | undefined): number {
+  const port = Number(raw ?? 8080);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error(`[taboot-wisp] invalid PORT: ${raw ?? ""} (want an integer 1-65535)`);
+    process.exit(1);
+  }
+  return port;
+}
+
+const port = parsePort(process.env.PORT);
+const host = process.env.HOST ?? "127.0.0.1";
 const upstreamCmd = process.env.WISP_UPSTREAM_CMD ?? "";
 
 interface AllowlistFile {
-  allow?: string[];
+  allow?: unknown;
 }
 
-let allow: string[] = [];
+// The shipped allowlist is part of the package's contract: if it cannot
+// be read or is malformed, fail loudly at startup instead of serving an
+// empty (possibly allow-all, depending on the consumer) policy.
+let allow: string[];
 try {
   const raw = await readFile(new URL("../allowlist.json", import.meta.url), "utf8");
-  allow = (JSON.parse(raw) as AllowlistFile).allow ?? [];
+  const parsed = JSON.parse(raw) as AllowlistFile;
+  if (!Array.isArray(parsed.allow) || !parsed.allow.every((h) => typeof h === "string")) {
+    throw new Error("allowlist.json: 'allow' must be an array of host strings");
+  }
+  allow = parsed.allow;
 } catch (error) {
-  console.warn("Could not read allowlist.json:", error);
+  console.error("[taboot-wisp] cannot load allowlist.json:", error);
+  process.exit(1);
 }
 
+// --- Upstream supervision -------------------------------------------------
+
+let child: ChildProcess | null = null;
+let upstreamAlive = false;
+let restartTimes: number[] = [];
+let stopping = false;
+let restartTimer: NodeJS.Timeout | null = null;
+
+function killChild(signal: NodeJS.Signals): void {
+  if (!child?.pid) return;
+  try {
+    // The child runs detached (its own process group, shell included):
+    // signal the whole group so no grandchildren are orphaned.
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+function scheduleRestart(code: number | null): void {
+  if (stopping) return;
+  const now = Date.now();
+  restartTimes = restartTimes.filter((t) => now - t < 10 * 60_000);
+  if (restartTimes.length >= 10) {
+    console.error("[taboot-wisp] upstream failed 10 times in 10 minutes; giving up");
+    process.exit(1);
+  }
+  restartTimes.push(now);
+  const delay = Math.min(1000 * 2 ** (restartTimes.length - 1), 30_000);
+  console.error(`[taboot-wisp] upstream exited (code=${code}); restarting in ${delay}ms`);
+  restartTimer = setTimeout(startUpstream, delay);
+  restartTimer.unref();
+}
+
+function startUpstream(): void {
+  if (stopping) return;
+  console.log(`[taboot-wisp] starting upstream: ${upstreamCmd}`);
+  const allowlistPath = fileURLToPath(new URL("../allowlist.json", import.meta.url));
+  const proc = spawn(upstreamCmd, {
+    shell: true,
+    detached: true,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      TABOOT_ALLOWLIST: JSON.stringify(allow),
+      TABOOT_ALLOWLIST_PATH: allowlistPath,
+    },
+  });
+  child = proc;
+  upstreamAlive = true;
+  let settled = false;
+  proc.on("error", (error) => {
+    console.error("[taboot-wisp] upstream spawn failed:", error);
+    upstreamAlive = false;
+    if (!settled) {
+      settled = true;
+      scheduleRestart(null);
+    }
+  });
+  proc.on("exit", (code, signal) => {
+    upstreamAlive = false;
+    if (child === proc) child = null;
+    if (stopping || settled) return;
+    settled = true;
+    if (code === 0 && !signal) {
+      // A clean exit is an operator-intended stop, not a crash: follow it.
+      console.log("[taboot-wisp] upstream exited cleanly; shutting down");
+      process.exit(0);
+    }
+    scheduleRestart(code);
+  });
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    stopping = true;
+    if (restartTimer) clearTimeout(restartTimer);
+    killChild(signal);
+    server.close(() => process.exit(0));
+    // Do not hang forever on a stuck server/child.
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
+}
+
+// --- Operator endpoints ----------------------------------------------------
+
 const server = createServer((req, res) => {
-  if (req.url === "/healthz") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, upstreamConfigured: upstreamCmd.length > 0 }));
+  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+  if (pathname !== "/healthz" && pathname !== "/config") {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end(
+      "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
+        "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
+        "and terminate wss:// at your reverse proxy.\n",
+    );
     return;
   }
-  if (req.url === "/config") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ allowlist: allow }));
+  if (req.method !== "GET") {
+    res.writeHead(405, { "content-type": "text/plain", allow: "GET" });
+    res.end("Method not allowed");
     return;
   }
-  res.writeHead(404, { "content-type": "text/plain" });
-  res.end(
-    "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
-      "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
-      "and terminate wss:// at your reverse proxy.\n",
-  );
+  if (pathname === "/healthz") {
+    const configured = upstreamCmd.length > 0;
+    const ok = !configured || upstreamAlive;
+    res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok, upstreamConfigured: configured, upstreamAlive }));
+    return;
+  }
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ allowlist: allow }));
 });
-server.listen(port, () => {
-  console.log(`[taboot-wisp] launcher listening on :${port}`);
+server.listen(port, host, () => {
+  console.log(`[taboot-wisp] launcher listening on ${host}:${port}`);
 });
 
 if (upstreamCmd) {
-  const startUpstream = (): void => {
-    console.log(`[taboot-wisp] starting upstream: ${upstreamCmd}`);
-    const child = spawn(upstreamCmd, { shell: true, stdio: "inherit" });
-    child.on("exit", (code, signal) => {
-      console.error(`[taboot-wisp] upstream exited (code=${code} signal=${signal}); restarting in 2s`);
-      setTimeout(startUpstream, 2000).unref();
-    });
-  };
+  console.warn(
+    "[taboot-wisp] NOTE: this launcher does not enforce allowlist.json on traffic. " +
+      "It is exported to the upstream as $TABOOT_ALLOWLIST — make sure your upstream applies it, " +
+      "or your proxy is open.",
+  );
   startUpstream();
 } else {
   console.warn(
@@ -79,7 +203,3 @@ if (upstreamCmd) {
       "See docs/HOSTING.md for the upstream options.",
   );
 }
-
-// Referenced so `fileURLToPath` stays part of the documented module shape
-// for operators who extend this launcher with their own server build.
-void fileURLToPath;

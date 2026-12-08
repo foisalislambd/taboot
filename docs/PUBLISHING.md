@@ -1,39 +1,51 @@
 # Publishing & releases
 
 Taboot's whole release flow is driven by one file: **`VERSION.md`** at
-the repo root. Its first version-looking line is the current version.
+the repo root. Its first line that is exactly a version (`X.Y.Z`,
+optionally with a prerelease suffix like `1.2.3-rc.1`) is the current
+version.
 
 ## The flow
 
 ```
  bump VERSION.md ──► push to main ──► .github/workflows/release.yml
                                         │
-              read latest GitHub Release tag (gh release view)
+              highest version tag among GitHub Releases
+              (non-version tags like distros-v1 are ignored)
                                         │
               scripts/check-release.mjs compares (semver)
                     ┌───────────────────┴───────────────────┐
               version <= latest                     version > latest
                     │                                     │
               log + skip (success)          sync version into root +
-                                            packages/kernel + services/wisp
-                                            package.json files
+                                            apps/web + packages/kernel +
+                                            packages/cli +
+                                            packages/distro-alpine +
+                                            services/wisp package.json
+                                            files AND package-lock.json,
+                                            commit + push the sync
                                                   │
                                             npm ci, typecheck, test, build
                                                   │
-                                            tag vX.Y.Z (idempotent)
-                                            GitHub Release + generated notes
-                                            assets: web app zip, npm tarballs
-                                                  │
                                             npm publish (Trusted Publishing)
                                             GitHub Packages publish
+                                            (per-registry existence checks:
+                                            already-published versions skip)
+                                                  │
+                                            tag vX.Y.Z + GitHub Release
+                                            with generated notes
+                                            assets: web app zip, npm tarballs
 ```
 
 - **Same or lower version = no release.** The workflow finishes green
-  and logs why. Re-running the workflow is safe: the decision step
-  returns "skip" once the release exists, and the tag/release steps
-  reuse what is already there.
+  and logs why.
+- **Re-runs converge.** The GitHub Release is created *last*, so if a
+  run fails during publishing, a re-run still decides "release", and
+  the per-registry existence checks publish only what is missing. Once
+  the release exists, the decision returns "skip".
 - The semver comparison lives in `scripts/check-release.mjs` and is
-  unit-tested (`node --test scripts/`, also run in CI).
+  unit-tested (`node --test scripts/check-release.test.mjs`, also run
+  in CI).
 
 ## What gets published where
 
@@ -54,9 +66,11 @@ step — the image is never in git.
 GitHub Packages requires the package scope to match the repository
 owner, so the GitHub Packages copies are published from temporary
 copies with the name rewritten to `@<owner>/…`. The owner is read from
-`${{ github.repository_owner }}` at run time — if the repo moves to an
-organization, the scope follows automatically. The npmjs scope stays
-`@taboot` regardless.
+`${{ github.repository_owner }}` at run time and lowercased (npm
+scopes are lowercase) — if the repo moves to an organization, the
+scope follows automatically. Bin entries are kept on both registries:
+`@<owner>/cli` still installs the `taboot` command. The npmjs scope
+stays `@taboot` regardless.
 
 Facts checked 2026-12-08: the unscoped npm name `taboot` is **taken**
 (an unrelated Phish.net wrapper), and `@taboot/kernel` returned 404
@@ -88,7 +102,7 @@ automated publish, William must:
    `node scripts/fetch-distro.mjs --dir packages/distro-alpine`), then add the Trusted
    Publisher — every release after that is fully automated.
    There is **no `NPM_TOKEN`** anywhere: the workflow uses OIDC
-   (`id-token: write`) and `npm publish --provenance`.
+   (`id-token: write` in its permissions).
 3. **GitHub Packages needs no setup.** The workflow's built-in
    `GITHUB_TOKEN` with `packages: write` does it.
 4. **GitHub organization note:** the GitHub *user* name `taboot` is

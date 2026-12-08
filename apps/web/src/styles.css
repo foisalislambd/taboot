@@ -78,6 +78,13 @@ label.check input { width: auto; }
 
 /* ---------- app layout ---------- */
 .app { display: flex; flex-direction: column; height: 100vh; }
+.notice {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.45rem 0.9rem; background: #3a2b12; color: #f2c979;
+  border-bottom: 1px solid var(--border); font-size: 0.85rem;
+}
+.notice span { flex: 1; }
+.warn-note { color: #f2c979; }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--border); background: var(--panel);
@@ -120,8 +127,9 @@ label.check input { width: auto; }
 .lang-label { color: var(--muted); font-size: 0.82rem; }
 .toolbar-spacer { flex: 1; }
 
+.editor-wrap { flex: 1; display: flex; position: relative; min-height: 12rem; }
 .editor-host { flex: 1; min-height: 12rem; }
-.editor-empty { flex: 1; display: grid; place-items: center; color: var(--muted); }
+.editor-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--panel); z-index: 5; }
 
 .output { border-top: 1px solid var(--border); background: var(--panel); padding: 0.4rem 0.7rem 0.6rem; }
 .output-body {

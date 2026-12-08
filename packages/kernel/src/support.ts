@@ -16,13 +16,15 @@ export async function checkBrowserSupport(): Promise<SupportReport> {
 export function supportHints(report: SupportReport): string[] {
   if (report.ok) return [];
   const hints: string[] = [];
-  if (!report.jspi) {
-    hints.push(
-      "Your browser does not support WebAssembly JSPI yet. Taboot works in Chrome/Edge 137+, Firefox 153+ and Safari 27+.",
-    );
-  }
   if (!report.wasm) hints.push("WebAssembly is unavailable or disabled in this browser.");
   if (!report.bigint) hints.push("This browser is too old (no BigInt support). Please update it.");
+  // The SDK only probes JSPI when wasm and BigInt are present; blame JSPI
+  // only when those prerequisites passed, or the hint misleads.
+  if (!report.jspi && report.wasm && report.bigint) {
+    hints.push(
+      "Your browser does not support WebAssembly JSPI yet. Please use a current version of Chrome, Edge, Firefox or Safari.",
+    );
+  }
   if (hints.length === 0) hints.push(...report.problems);
   return hints;
 }

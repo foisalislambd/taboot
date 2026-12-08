@@ -10,7 +10,7 @@ npm run fetch-distro   # downloads the Alpine guest image into apps/web/public/d
 npm run dev            # http://localhost:5173
 ```
 
-You need Node 20+ (Node 24 recommended) and a browser with WebAssembly JSPI
+You need Node 24+ and a browser with WebAssembly JSPI
 support (Chrome/Edge 137+, Firefox 153+, Safari 27+).
 
 ## Ground rules
@@ -36,7 +36,8 @@ npm test
 npm run build
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same three commands.
+CI (`.github/workflows/ci.yml`) runs these three commands plus the
+release-logic tests (`node --test scripts/check-release.test.mjs`).
 
 ## Layout
 

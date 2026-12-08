@@ -15,12 +15,17 @@ const MIME: Readonly<Record<string, string>> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".avif": "image/avif",
   ".ico": "image/x-icon",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
   ".map": "application/json; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".webmanifest": "application/manifest+json",
 };
 
 export function contentTypeFor(filePath: string): string {
@@ -34,26 +39,30 @@ export interface ByteRange {
 
 /**
  * Parse a single-range `Range: bytes=…` header against a file size.
- * Returns the range, "unsatisfiable" for a well-formed range outside
- * the file, or null when the header is absent/invalid (serve the whole
- * file). Multi-range requests are treated as invalid (full response) —
- * the distro loader issues single ranges.
+ * Returns the range, "unsatisfiable" for a well-formed range that no
+ * byte can satisfy, or null when the header is absent or INVALID —
+ * per RFC 9110 an invalid range (start after end, a zero suffix, an
+ * unknown unit) must be ignored, not answered with 416. Multi-range
+ * requests are treated as invalid (full response) — the distro loader
+ * issues single ranges. The unit is case-insensitive.
  */
 export function parseRange(header: string | undefined, size: number): ByteRange | "unsatisfiable" | null {
   if (!header) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match) return null;
   const [, first, last] = match;
   if (first === "" && last === "") return null;
   if (first === "") {
     const suffix = Number(last);
-    if (suffix <= 0) return "unsatisfiable";
+    if (suffix <= 0) return null; // invalid (e.g. bytes=-0): ignore
+    if (size === 0) return "unsatisfiable";
     return { start: Math.max(0, size - suffix), end: size - 1 };
   }
   const start = Number(first);
   if (start >= size) return "unsatisfiable";
-  const end = last === "" ? size - 1 : Math.min(Number(last), size - 1);
-  if (end < start) return "unsatisfiable";
+  if (last === "") return { start, end: size - 1 };
+  const end = Math.min(Number(last), size - 1);
+  if (end < start) return null; // invalid range: ignore, serve the whole file
   return { start, end };
 }
 
@@ -65,21 +74,46 @@ export const ISOLATION_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Cache policy: fingerprinted build assets and the kernel/distro
- * binaries are immutable; the HTML entry must revalidate so a new
- * deploy is picked up.
+ * Cache policy, keyed on the file ACTUALLY SERVED (never the URL, which
+ * can point at a directory whose index.html gets served in its place):
+ * the HTML entry always revalidates; files whose names carry a build
+ * fingerprint (`-<hash>.`) are immutable; the kernel/distro binaries
+ * cache for a week; everything else revalidates.
  */
-export function cacheControlFor(urlPath: string): string {
-  if (urlPath.startsWith("/assets/")) return "public, max-age=31536000, immutable";
-  if (urlPath.endsWith(".wasm") || urlPath.endsWith(".erofs")) return "public, max-age=604800";
+export function cacheControlFor(filePath: string): string {
+  const base = path.basename(filePath);
+  if (base === "index.html") return "no-cache";
+  if (/-[A-Za-z0-9_-]{8,}\./.test(base)) return "public, max-age=31536000, immutable";
+  const ext = path.extname(base).toLowerCase();
+  if (ext === ".wasm" || ext === ".erofs") return "public, max-age=604800";
   return "no-cache";
+}
+
+/**
+ * Decode a request path exactly once. Returns null for malformed
+ * percent-encoding or embedded NUL bytes (the caller answers 400).
+ */
+export function decodePath(urlPath: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    return null;
+  }
+  if (decoded.includes("\0")) return null;
+  return decoded;
+}
+
+/** True when `candidate` is `root` itself or lives underneath it. */
+export function isInside(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative));
 }
 
 /** Resolve a request path inside the served root, or null if it escapes. */
 export function resolveInside(root: string, urlPath: string): string | null {
-  const decoded = decodeURIComponent(urlPath);
+  const decoded = decodePath(urlPath);
+  if (decoded === null) return null;
   const joined = path.join(root, decoded);
-  const relative = path.relative(root, joined);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
-  return joined;
+  return isInside(root, joined) ? joined : null;
 }

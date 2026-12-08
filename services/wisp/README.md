@@ -11,14 +11,24 @@ a Wisp protocol implementation.
 No maintained Wisp server is published on npm (verified 2026-12-08), and
 hand-rolling the protocol would be a security liability. This service:
 
-- serves `/healthz` and `/config` (Taboot's host allowlist from
-  `allowlist.json`),
+- serves `/healthz` (with real upstream liveness) and `/config`
+  (Taboot's host allowlist from `allowlist.json`) on `HOST`:`PORT`
+  (default `127.0.0.1:8080`),
 - spawns and supervises an upstream Wisp server command from
   `WISP_UPSTREAM_CMD` (e.g. the reference Python server from
-  MercuryWorkshop/wisp-server-python).
+  MercuryWorkshop/wisp-server-python), with backoff restarts and
+  signal forwarding.
 
-See `docs/HOSTING.md` in the repo root for the full deployment picture,
-including the guest-side allowlist enforced by `@taboot/kernel`.
+**The launcher does not enforce the allowlist on traffic** — it
+proxies nothing. It exports the list to the upstream process as
+`$TABOOT_ALLOWLIST` / `$TABOOT_ALLOWLIST_PATH` (and serves it at
+`/config`) for an upstream that supports host filtering. An upstream
+that ignores it is an open proxy; the guest-side allowlist in
+`@taboot/kernel` still guards browser guests.
+
+See https://github.com/foisalislambd/taboot/blob/main/docs/HOSTING.md for
+the full deployment picture, including the guest-side allowlist
+enforced by `@taboot/kernel`.
 
 ```sh
 npm run build -w @taboot/wisp

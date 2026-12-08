@@ -16,11 +16,24 @@ export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onRe
   const set = <K extends keyof TabootSettings>(key: K, value: TabootSettings[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
 
-  const onRestoreFile = async (file: File | undefined) => {
+  const MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
+  const onRestoreFile = async (file: File | undefined, input: HTMLInputElement) => {
+    // Reset the input so choosing the same file again fires onChange.
+    input.value = "";
     if (!file) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    setRestoreNote(`Restoring ${file.name} — the guest reboots from the snapshot.`);
-    onReboot(draft, bytes);
+    if (file.size > MAX_SNAPSHOT_BYTES) {
+      setRestoreNote(`${file.name} is too large to be a Taboot snapshot (limit 512 MiB).`);
+      return;
+    }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      setRestoreNote(`Restoring ${file.name} — the guest reboots from the snapshot.`);
+      onReboot(draft, bytes);
+    } catch (restoreError) {
+      setRestoreNote(
+        `Could not read ${file.name}: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+      );
+    }
   };
 
   return (
@@ -97,7 +110,7 @@ export default function SettingsPanel({ settings, onReboot, onSaveSnapshot, onRe
             type="file"
             accept=".bin,.snap,application/octet-stream"
             hidden
-            onChange={(e) => void onRestoreFile(e.target.files?.[0])}
+            onChange={(e) => void onRestoreFile(e.target.files?.[0], e.target)}
           />
         </label>
       </div>

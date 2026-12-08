@@ -10,27 +10,57 @@
  *
  *   npm run build -w @taboot/kernel   # first
  *   node scripts/smoke-node.mjs
+ *
+ * Every step is time-boxed: a hung guest fails with a labelled error
+ * instead of burning a whole CI job, and a failed shutdown is reported
+ * (exit 1), never silently swallowed.
  */
-import { fetchDistro } from "unkernel/node";
-import { ProjectFiles, TabootSession } from "../packages/kernel/dist/index.js";
+import { access } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const kernelDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../packages/kernel/dist/index.js");
+try {
+  await access(kernelDist);
+} catch {
+  console.error(`smoke-node: ${kernelDist} not found — build @taboot/kernel first (npm run build -w @taboot/kernel).`);
+  process.exit(1);
+}
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`smoke: timed out after ${ms}ms at ${label}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+const { fetchDistro } = await import("unkernel/node");
+const { ProjectFiles, TabootSession } = await import(kernelDist);
 
 const distro = await fetchDistro("alpine");
 const files = new ProjectFiles({ "hello.txt": "hello from the host\n" });
-const session = await TabootSession.boot({
-  distro,
-  files,
-  worker: false,
-  persistentDisk: false,
-  log: (m) => console.log("[guest]", m),
-});
+const session = await withTimeout(
+  TabootSession.boot({
+    distro,
+    files,
+    worker: false,
+    persistentDisk: false,
+    log: (m) => console.log("[guest]", m),
+  }),
+  120_000,
+  "boot",
+);
 
+let smokeError;
 try {
-  const uname = await session.exec("uname", ["-a"]);
+  const uname = await withTimeout(session.exec("uname", ["-a"]), 30_000, "exec uname");
   console.log("uname:", uname.stdout.trim());
   if (uname.exitCode !== 0) throw new Error("uname failed");
 
-  const cat = await session.exec("cat", ["/work/hello.txt"]);
+  const cat = await withTimeout(session.exec("cat", ["/work/hello.txt"]), 30_000, "exec cat");
   console.log("cat /work/hello.txt:", JSON.stringify(cat.stdout));
+  if (cat.exitCode !== 0) throw new Error("cat failed");
   if (!cat.stdout.includes("hello from the host")) throw new Error("project mount broken");
 
   const server = await session.spawnShellPipes(
@@ -49,13 +79,23 @@ try {
     console.log("guest server via vm.fetch:", JSON.stringify(body));
     if (body !== "hello") throw new Error("vm.fetch preview path broken");
   } finally {
-    await server.close().catch(() => undefined);
+    await server.close().catch((error) => {
+      console.error("smoke: guest server close failed:", error);
+    });
   }
 
-  const snapshot = await session.takeSnapshot({ stop: true });
+  const snapshot = await withTimeout(session.takeSnapshot({ stop: true }), 60_000, "snapshot");
   console.log(`snapshot: ${snapshot.byteLength} bytes`);
   if (snapshot.byteLength === 0) throw new Error("empty snapshot");
   console.log("SMOKE OK");
+} catch (error) {
+  smokeError = error;
+  throw error;
 } finally {
-  await session.stop().catch(() => undefined);
+  try {
+    await session.stop();
+  } catch (error) {
+    console.error("smoke: session.stop() failed:", error);
+    if (!smokeError) process.exit(1);
+  }
 }

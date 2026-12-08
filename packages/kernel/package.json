@@ -21,6 +21,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "unkernel": "0.3.0-261207-8a09fc1"
   },

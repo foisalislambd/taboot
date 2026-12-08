@@ -25,6 +25,7 @@ export default function FileTree({ files, active, onSelect, onNew, onDelete }: P
               type="button"
               className="mini danger"
               title={`Delete ${path}`}
+              aria-label={`Delete ${path}`}
               onClick={() => onDelete(path)}
             >
               ×

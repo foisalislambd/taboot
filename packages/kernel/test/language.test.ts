@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectLanguage, fileExtension, isRunnable, runPlanFor } from "../src/language.js";
+import { detectLanguage, fileExtension, isRunnable, planForShebang, runPlanFor } from "../src/language.js";
 
 describe("detectLanguage", () => {
   it("detects common languages by extension", () => {
@@ -51,5 +51,47 @@ describe("runPlanFor", () => {
     expect(runPlanFor("/work/data.json")).toBeNull();
     expect(isRunnable("/work/main.py")).toBe(true);
     expect(isRunnable("/work/index.html")).toBe(false);
+  });
+
+  it("does not treat Makefiles, Dockerfiles or C headers as runnable programs", () => {
+    expect(detectLanguage("Makefile").id).toBe("makefile");
+    expect(detectLanguage("Makefile").monacoLanguage).toBe("makefile");
+    expect(detectLanguage("Dockerfile").id).toBe("dockerfile");
+    expect(runPlanFor("/work/Makefile")).toBeNull();
+    expect(runPlanFor("/work/Dockerfile")).toBeNull();
+    expect(isRunnable("/work/Makefile")).toBe(false);
+    expect(runPlanFor("/work/util.h")).toBeNull();
+    expect(detectLanguage("util.h").id).toBe("c");
+  });
+
+  it("detects .mts/.cts as TypeScript", () => {
+    expect(detectLanguage("mod.mts").id).toBe("typescript");
+    expect(detectLanguage("mod.cts").id).toBe("typescript");
+  });
+
+  it("gives C and Rust runs unique output paths", () => {
+    const a = runPlanFor("/work/main.c");
+    const b = runPlanFor("/work/main.c");
+    if (a?.kind === "shell" && b?.kind === "shell") {
+      expect(a.command).not.toBe(b.command);
+    } else {
+      throw new Error("expected shell plans");
+    }
+  });
+});
+
+describe("planForShebang", () => {
+  it("maps known interpreters, including via env", () => {
+    expect(planForShebang("#!/usr/bin/env python3", "/work/tool")).toMatchObject({ file: "python3" });
+    expect(planForShebang("#!/bin/bash", "/work/tool")).toMatchObject({ file: "bash" });
+    expect(planForShebang("#!/usr/bin/env -S node --experimental-strip-types", "/work/tool")).toMatchObject({
+      file: "node",
+    });
+  });
+
+  it("returns null for non-shebangs and unknown interpreters", () => {
+    expect(planForShebang("print('hi')", "/work/tool")).toBeNull();
+    expect(planForShebang("#!/usr/bin/env perl", "/work/tool")).toBeNull();
+    expect(planForShebang("", "/work/tool")).toBeNull();
   });
 });

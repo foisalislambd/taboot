@@ -53,8 +53,11 @@ export default function TerminalPane({ session }: Props) {
       });
 
     const onResize = () => {
+      // A momentarily hidden/zero-sized host would push degenerate
+      // dimensions into the guest pty; skip those observer firings.
+      if (host.clientWidth === 0 || host.clientHeight === 0) return;
       fit.fit();
-      if (pty) pty.resize(term.cols, term.rows);
+      if (pty && term.cols > 0 && term.rows > 0) pty.resize(term.cols, term.rows);
     };
     const observer = new ResizeObserver(onResize);
     observer.observe(host);

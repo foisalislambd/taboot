@@ -18,7 +18,8 @@ compute**: the machine that runs your code is the one in front of you.
   No accounts, no containers to provision, nothing to install.
 - **Real Linux, not a simulation.** A genuine kernel boots; guest
   programs are unmodified aarch64 binaries. `apk add python3`, `pip`,
-  `npm install` — it is a computer, not a demo.
+  `npm install` — it is a computer, not a demo. (Installing packages
+  needs guest networking via a Wisp proxy — see below.)
 - **Private by architecture.** Your code runs on your device. Project
   files and the guest disk live in your browser's storage; the optional
   AI panel uses *your own* API key, sent only to the endpoint you pick.
@@ -64,7 +65,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
-Requirements: Node 20+ (24 recommended) and a browser with WebAssembly
+Requirements: Node 24+ and a browser with WebAssembly
 JSPI — Chrome/Edge 137+, Firefox 153+, or Safari 27+.
 
 ```sh
@@ -104,9 +105,8 @@ npx @taboot/cli   # serves Taboot at http://127.0.0.1:4173 with the right header
 
 ```sh
 npm run typecheck   # all workspaces
-npm test            # @taboot/kernel unit tests (vitest)
-node --test scripts/  # release-logic tests
-npm run build       # kernel → web → wisp
+npm test            # kernel (vitest) + CLI + release-logic tests
+npm run build       # kernel → web → wisp → cli
 npm run smoke       # boot the real guest in Node and exercise the wrapper
 ```
 
@@ -134,6 +134,12 @@ release. The one-time npm setup is in
 
 ## Known limits (honest version)
 
+- The in-browser boot path is **not yet verified end-to-end**: the same
+  SDK calls are verified against the real guest in Node (boot, exec,
+  mounts, preview fetch, snapshot — `npm run smoke`), but the first
+  manual check in a real browser (worker boot, OPFS disk, Monaco/xterm
+  rendering, the AI loop against a live endpoint) is still pending.
+  See docs/ARCHITECTURE.md.
 - Browsers without JSPI cannot boot the guest at all (see Quick start).
 - Guest CPUs are emulated (aarch64): heavy compiles are slower than
   native; interactive programs and dev servers feel fine.

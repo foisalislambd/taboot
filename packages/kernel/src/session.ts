@@ -9,8 +9,8 @@ import type {
   Subprocess,
 } from "unkernel";
 export type { ExecResult, Pty, Subprocess } from "unkernel";
-import { ProjectFiles } from "./files.js";
-import { runPlanFor, type RunPlan } from "./language.js";
+import { ProjectFiles, normalizeProjectPath } from "./files.js";
+import { planForShebang, runPlanFor, type RunPlan } from "./language.js";
 import { buildWispBackend, DEFAULT_ALLOWLIST } from "./network.js";
 
 /** Where the project is mounted inside the guest. */
@@ -50,7 +50,16 @@ export interface BootOptions {
   network?: NetworkConfig;
   /** The project to mount at `/work`. Default: a new empty project. */
   files?: ProjectFiles;
-  /** A snapshot (from {@link TabootSession.takeSnapshot}) to resume instead of booting fresh. */
+  /**
+   * A snapshot (from {@link TabootSession.takeSnapshot}) to resume instead
+   * of booting fresh. Restoring requires the SAME configuration the
+   * snapshot was taken with: the same network mode, the same
+   * `persistentDisk`/`worker` choices, and the same {@link ProjectFiles}
+   * instance (its files are the guest's `/work`; restoring with a fresh,
+   * empty project leaves the guest's open files pointing at nothing).
+   * The SDK rejects a boot whose disks/devices/mounts differ from the
+   * snapshot's.
+   */
   restore?: Uint8Array;
   onProgress?: (progress: BootProgress) => void;
   log?: (message: string) => void;
@@ -94,42 +103,71 @@ export class TabootSession {
       restore,
     };
 
-    const disks = persistentDisk
+    const network = options.network ?? { mode: "off" as const };
+    const needsPolicy = network.mode === "wisp" && networkNeedsPolicy(network);
+    // policyBackend is a live object, so it cannot cross into a worker:
+    // an allowlisted boot runs inline, with the policy enforced here.
+    // The EFFECTIVE worker flag (not the requested one) must also choose
+    // the data-disk backend: OPFS disks only work in worker mode, and an
+    // inline boot handed an OPFS spec silently falls back to a throwaway
+    // in-memory disk — persistence would vanish without any error.
+    const effectiveWorker = needsPolicy ? false : worker;
+    const effectiveDisks = persistentDisk
       ? [
           {
             kind: "data" as const,
             template: "bundled" as const,
-            // OPFS disks run in a dedicated worker; inline boots use IndexedDB.
-            backend: worker ? ("opfs" as const) : ("idb" as const),
+            backend: effectiveWorker ? ("opfs" as const) : ("idb" as const),
           },
         ]
       : [];
-
-    const network = options.network ?? { mode: "off" as const };
     let vm: KernelHandle;
-    if (network.mode === "wisp" && networkNeedsPolicy(network)) {
-      // policyBackend is a live object, so it cannot cross into a worker:
-      // an allowlisted boot runs inline, with the policy enforced here.
+    if (needsPolicy && network.mode === "wisp") {
       const backend = buildWispBackend(network.servers, network.allowlist ?? DEFAULT_ALLOWLIST);
-      vm = await createKernel({ ...base, disks, net: backend, worker: false });
+      vm = await createKernel({ ...base, disks: effectiveDisks, net: backend, worker: false });
     } else if (network.mode === "wisp") {
       const servers = typeof network.servers === "string" ? network.servers : [...network.servers];
       const spec: NetSpec = { kind: "net", backend: { kind: "wisp", servers } };
-      vm = await createKernel({ ...base, disks, net: spec, worker });
+      vm = await createKernel({ ...base, disks: effectiveDisks, net: spec, worker: effectiveWorker });
     } else {
-      vm = await createKernel({ ...base, disks, worker });
+      vm = await createKernel({ ...base, disks: effectiveDisks, worker: effectiveWorker });
     }
     return new TabootSession(vm, files);
   }
 
   /** Run a program on pipes and collect its output. */
-  async exec(file: string, args: readonly string[] = [], opts?: { cwd?: string; input?: string; env?: Record<string, string> }): Promise<ExecResult<string>> {
-    return this.vm.exec(file, args, { cwd: opts?.cwd ?? WORK_DIR, input: opts?.input, env: opts?.env });
+  async exec(
+    file: string,
+    args: readonly string[] = [],
+    opts?: {
+      cwd?: string;
+      input?: string;
+      env?: Record<string, string>;
+      /** Guest user to run as (name or uid); default is the distro's `user`. Package installs need `"root"` (or `sudo` inside a shell). */
+      user?: string | number;
+      /** Abort the run: the program gets SIGKILL and the promise rejects. */
+      signal?: AbortSignal;
+    },
+  ): Promise<ExecResult<string>> {
+    return this.vm.exec(file, args, {
+      cwd: opts?.cwd ?? WORK_DIR,
+      input: opts?.input,
+      env: opts?.env,
+      user: opts?.user,
+      signal: opts?.signal,
+    });
   }
 
   /** Run a shell command line (`sh -lc`) in the project directory. */
-  async execShell(command: string, opts?: { cwd?: string }): Promise<ExecResult<string>> {
-    return this.vm.exec("sh", ["-lc", command], { cwd: opts?.cwd ?? WORK_DIR });
+  async execShell(
+    command: string,
+    opts?: { cwd?: string; user?: string | number; signal?: AbortSignal },
+  ): Promise<ExecResult<string>> {
+    return this.vm.exec("sh", ["-lc", command], {
+      cwd: opts?.cwd ?? WORK_DIR,
+      user: opts?.user,
+      signal: opts?.signal,
+    });
   }
 
   /** Open an interactive login shell on its own pty (for the terminal pane). */
@@ -138,13 +176,17 @@ export class TabootSession {
   }
 
   /** Run a long-lived program on pipes (a dev server, a watcher, ...). */
-  async spawnPipes(file: string, args: readonly string[], opts?: { cwd?: string }): Promise<Subprocess> {
-    return this.vm.spawn(file, args, { pty: false, cwd: opts?.cwd ?? WORK_DIR });
+  async spawnPipes(
+    file: string,
+    args: readonly string[],
+    opts?: { cwd?: string; user?: string | number },
+  ): Promise<Subprocess> {
+    return this.vm.spawn(file, args, { pty: false, cwd: opts?.cwd ?? WORK_DIR, user: opts?.user });
   }
 
   /** Run a shell command line on pipes (a dev server from a template). */
-  async spawnShellPipes(command: string, opts?: { cwd?: string }): Promise<Subprocess> {
-    return this.vm.spawn("sh", ["-lc", command], { pty: false, cwd: opts?.cwd ?? WORK_DIR });
+  async spawnShellPipes(command: string, opts?: { cwd?: string; user?: string | number }): Promise<Subprocess> {
+    return this.vm.spawn("sh", ["-lc", command], { pty: false, cwd: opts?.cwd ?? WORK_DIR, user: opts?.user });
   }
 
   /**
@@ -155,8 +197,16 @@ export class TabootSession {
     projectPath: string,
     onChunk: (stream: "stdout" | "stderr", text: string) => void,
   ): Promise<StreamingRun> {
-    const guestPath = `${WORK_DIR}/${projectPath.replace(/^\/+/, "")}`;
-    const plan = runPlanFor(guestPath);
+    // normalizeProjectPath rejects ".." and empty paths, so a project
+    // path can never escape /work (ProjectFiles enforces the same rule).
+    const guestPath = `${WORK_DIR}${normalizeProjectPath(projectPath)}`;
+    let plan = runPlanFor(guestPath);
+    if (!plan) {
+      // Extensionless scripts and shebang-led files: sniff the first line.
+      const content = this.files.readText(projectPath);
+      const firstLine = content?.split("\n", 1)[0] ?? "";
+      plan = planForShebang(firstLine, guestPath);
+    }
     if (!plan) throw new Error(`Don't know how to run ${projectPath}`);
     return this.runPlanStreaming(plan, onChunk);
   }
@@ -170,22 +220,45 @@ export class TabootSession {
       plan.kind === "exec"
         ? await this.spawnPipes(plan.file, plan.args)
         : await this.spawnShellPipes(plan.command);
-    const decoder = new TextDecoder();
+    let failure: unknown;
     const pump = (stream: ReadableStream<Uint8Array>, name: "stdout" | "stderr"): void => {
+      // One decoder per stream: a shared decoder's partial multi-byte
+      // state would corrupt interleaved stdout/stderr chunks.
+      const decoder = new TextDecoder();
       stream
         .pipeTo(
           new WritableStream({
             write: (chunk) => onChunk(name, decoder.decode(chunk, { stream: true })),
+            close: () => {
+              const tail = decoder.decode();
+              if (tail) onChunk(name, tail);
+            },
           }),
         )
-        .catch(() => undefined);
+        .catch((err: unknown) => {
+          // A dead stream is never read again, and the guest's output is
+          // credit-gated on reads: without intervention the program
+          // blocks forever and `done` never settles. Kill the process
+          // and surface the failure through `done` instead.
+          if (failure === undefined) failure = err;
+          try {
+            proc.kill("SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        });
     };
     pump(proc.stdout, "stdout");
     pump(proc.stderr, "stderr");
     return {
-      done: proc.ended.then((end) =>
-        end.type === "exit" ? { type: "exit", code: end.code } : end.type === "signal" ? { type: "signal", signal: end.signal } : { type: end.type },
-      ),
+      done: proc.ended.then((end) => {
+        if (failure !== undefined) throw failure;
+        return end.type === "exit"
+          ? { type: "exit", code: end.code }
+          : end.type === "signal"
+            ? { type: "signal", signal: end.signal }
+            : { type: end.type };
+      }),
       stop: () => {
         proc.kill("SIGTERM");
       },
@@ -212,11 +285,11 @@ export class TabootSession {
    * are re-mounted on restore).
    */
   async takeSnapshot(opts?: { stop?: boolean }): Promise<Uint8Array> {
-    const snapshot = await this.vm.snapshot({
-      stop: opts?.stop ?? true,
-      // A worker-mode snapshot with host mounts requires a commit step.
-      commit: async () => undefined,
-    });
+    // No `commit` callback: in the SDK, passing one IMPLIES stop (it
+    // would silently override `stop: false`), and the worker host
+    // already synthesizes the mount-saving commit on its own when no
+    // commit is given.
+    const snapshot = await this.vm.snapshot({ stop: opts?.stop ?? true });
     return encodeSnapshot(snapshot);
   }
 
@@ -241,8 +314,11 @@ function networkNeedsPolicy(network: Extract<NetworkConfig, { mode: "wisp" }>): 
 /**
  * Delete the persistent data disk, so the next boot starts from a fresh
  * guest disk. The guest must not be running with the disk attached.
+ * `backend` is required: it must match the backend the session booted
+ * with ("opfs" for worker-mode boots, "idb" for inline boots) — deleting
+ * the other store would leave the real disk untouched.
  */
-export async function resetPersistentDisk(backend: "opfs" | "idb" = "opfs"): Promise<void> {
+export async function resetPersistentDisk(backend: "opfs" | "idb"): Promise<void> {
   // resetDataDisk exists only in the SDK's web entry (it manages the
   // browser's OPFS/IndexedDB stores), so it is loaded dynamically: a
   // static import would break the Node entry, which has no data disks.

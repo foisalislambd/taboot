@@ -16,6 +16,8 @@ export type LanguageId =
   | "rust"
   | "ruby"
   | "php"
+  | "makefile"
+  | "dockerfile"
   | "static"
   | "unknown";
 
@@ -33,6 +35,8 @@ const BY_EXTENSION: Readonly<Record<string, LanguageInfo>> = {
   mjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
   cjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
   ts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
+  mts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
+  cts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
   sh: { id: "shell", label: "Shell", monacoLanguage: "shell" },
   bash: { id: "shell", label: "Shell", monacoLanguage: "shell" },
   c: { id: "c", label: "C", monacoLanguage: "c" },
@@ -61,8 +65,11 @@ export function fileExtension(path: string): string {
 /** Detect the language of a project file from its name. */
 export function detectLanguage(path: string): LanguageInfo {
   const base = (path.split("/").pop() ?? path).toLowerCase();
-  if (base === "makefile" || base === "dockerfile") {
-    return { id: "shell", label: "Shell", monacoLanguage: "shell" };
+  if (base === "makefile") {
+    return { id: "makefile", label: "Makefile", monacoLanguage: "makefile" };
+  }
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) {
+    return { id: "dockerfile", label: "Dockerfile", monacoLanguage: "dockerfile" };
   }
   return BY_EXTENSION[fileExtension(base)] ?? UNKNOWN;
 }
@@ -73,6 +80,46 @@ export type RunPlan =
 
 function shellQuote(arg: string): string {
   return "'" + arg.replace(/'/g, "'\\''") + "'";
+}
+
+let runCounter = 0;
+
+/**
+ * A run plan from a script's shebang line (`#!/usr/bin/env python3`),
+ * or null when the first line is not a shebang for a known interpreter.
+ * Lets extensionless executable scripts run with the right interpreter,
+ * and honours `#!/bin/bash` instead of forcing everything through `sh`.
+ */
+export function planForShebang(firstLine: string, guestPath: string): RunPlan | null {
+  const line = firstLine.trim();
+  if (!line.startsWith("#!")) return null;
+  const tokens = line.slice(2).trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  let interp = (tokens[0] ?? "").split("/").pop() ?? "";
+  if (interp === "env") {
+    // `#!/usr/bin/env python3` (possibly `env -S python3 -u`): the
+    // interpreter is the first token that is not an env option.
+    const rest = tokens.slice(1).filter((t) => !t.startsWith("-"));
+    interp = (rest[0] ?? "").split("/").pop() ?? "";
+  }
+  switch (interp) {
+    case "python":
+    case "python3":
+      return { kind: "exec", file: "python3", args: [guestPath], label: `python3 ${guestPath}` };
+    case "node":
+    case "nodejs":
+      return { kind: "exec", file: "node", args: [guestPath], label: `node ${guestPath}` };
+    case "bash":
+      return { kind: "exec", file: "bash", args: [guestPath], label: `bash ${guestPath}` };
+    case "sh":
+      return { kind: "exec", file: "sh", args: [guestPath], label: `sh ${guestPath}` };
+    case "ruby":
+      return { kind: "exec", file: "ruby", args: [guestPath], label: `ruby ${guestPath}` };
+    case "php":
+      return { kind: "exec", file: "php", args: [guestPath], label: `php ${guestPath}` };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -87,6 +134,9 @@ function shellQuote(arg: string): string {
  */
 export function runPlanFor(guestPath: string): RunPlan | null {
   const info = detectLanguage(guestPath);
+  // A C header is not a program: compiling it alone yields a precompiled
+  // header, and "running" that fails. Headers stay editable, not runnable.
+  if (fileExtension(guestPath) === "h") return null;
   switch (info.id) {
     case "python":
       return { kind: "exec", file: "python3", args: [guestPath], label: `python3 ${guestPath}` };
@@ -105,12 +155,14 @@ export function runPlanFor(guestPath: string): RunPlan | null {
     case "php":
       return { kind: "exec", file: "php", args: [guestPath], label: `php ${guestPath}` };
     case "c": {
-      const out = "/tmp/taboot-run-c";
+      // Unique output per run: two concurrent runs in one guest must not
+      // overwrite each other's binary.
+      const out = `/tmp/taboot-run-c-${++runCounter}`;
       const command = `cc ${shellQuote(guestPath)} -o ${out} && ${out}`;
       return { kind: "shell", command, label: command };
     }
     case "rust": {
-      const out = "/tmp/taboot-run-rs";
+      const out = `/tmp/taboot-run-rs-${++runCounter}`;
       const command = `rustc ${shellQuote(guestPath)} -o ${out} && ${out}`;
       return { kind: "shell", command, label: command };
     }

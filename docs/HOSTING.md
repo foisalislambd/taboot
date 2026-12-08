@@ -29,7 +29,7 @@ build by Vite.
 
 The repo ships `.github/workflows/pages.yml`, which builds the web app
 and deploys it to GitHub Pages on every push to `main`. This is the
-primary launch path: the repo is public, so Pages is free.
+primary launch path: once the repo is public, Pages is free.
 
 - **The catch:** Pages cannot set response headers, so the Pages build
   sets `VITE_COI=1` and the app registers
@@ -45,11 +45,20 @@ primary launch path: the repo is public, so Pages is free.
   the repo if it moves to an organization). Release asset downloads
   support Range requests and send CORS headers. The kernel wasm is
   bundled into the Pages artifact from the npm package.
-- **Publish the images once:**
-  `npm run fetch-distro -- --debian --upload` downloads the images and
-  creates the `distros-v1` release through the project's vault helper,
-  then prints the exact `gh release upload …` command for the binary
-  assets (the helper is JSON-only; see the script header).
+- **Publish the images once (owner, with a plain GitHub token):**
+  ```sh
+  npm run fetch-distro -- --debian          # downloads + verifies the images
+  gh release create distros-v1 --prerelease --title "Taboot distro images" \
+    --notes "Guest distro images; verify with sha256sum -c CHECKSUMS"
+  gh release upload distros-v1 apps/web/public/distros/alpine.erofs \
+    apps/web/public/distros/debian.erofs apps/web/public/distros/CHECKSUMS
+  ```
+  The release is a **prerelease** and its tag is not a version, so it
+  never interferes with the version-release flow (which also ignores
+  non-version tags). `scripts/fetch-distro.mjs --upload` can create the
+  release through the maintainer's vault helper instead, but the binary
+  assets still need the `gh release upload` step — the script says so
+  and exits non-zero until they are uploaded.
 - **Visibility:** free GitHub Pages requires a **public** repo (or
   GitHub Pro/Team for private). A published Pages site is public either
   way — anyone with the URL can load it.

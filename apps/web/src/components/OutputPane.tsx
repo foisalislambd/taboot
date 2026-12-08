@@ -14,7 +14,7 @@ export default function OutputPane({ lines, running, exitInfo, onClear }: Props)
           Clear
         </button>
       </div>
-      <pre className="output-body">{lines.join("") || "Run output will appear here."}</pre>
+      <pre className="output-body" aria-live="polite">{lines.join("") || "Run output will appear here."}</pre>
     </div>
   );
 }

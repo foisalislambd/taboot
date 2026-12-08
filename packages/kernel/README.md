@@ -15,8 +15,8 @@ servers, snapshot and restore the machine.
 npm install @taboot/kernel
 ```
 
-Also published to GitHub Packages as `@foisalislambd/kernel` (same code;
-GitHub Packages requires the scope to match the repository owner).
+Also published to GitHub Packages as `@<owner>/kernel` — `<owner>` is
+the repository owner (GitHub Packages requires the scope to match it).
 
 ## Quick start
 
@@ -49,4 +49,4 @@ await session.stop();
   Rust/Ruby/PHP), `TEMPLATES` (starter projects), `isAllowedHost`,
   `inlineStaticSite` (serverless static previews).
 
-Full documentation: the Taboot repo's `docs/ARCHITECTURE.md`.
+Full documentation: https://github.com/foisalislambd/taboot/blob/main/docs/ARCHITECTURE.md

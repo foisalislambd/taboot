@@ -55,6 +55,22 @@ export const DEFAULT_SETTINGS: TabootSettings = {
   persistentDisk: true,
 };
 
+/**
+ * Load settings with per-field validation: stored JSON is user-editable
+ * (devtools, older app versions), and a single corrupt field (e.g.
+ * `wispUrl: 123`) must degrade to its default, never crash the boot.
+ */
 export function loadSettings(): TabootSettings {
-  return { ...DEFAULT_SETTINGS, ...loadJSON<Partial<TabootSettings>>("settings.v1", {}) };
+  const raw = loadJSON<Partial<TabootSettings>>("settings.v1", {});
+  return {
+    memoryMiB:
+      typeof raw.memoryMiB === "number" && Number.isFinite(raw.memoryMiB) && raw.memoryMiB >= 0
+        ? raw.memoryMiB
+        : DEFAULT_SETTINGS.memoryMiB,
+    distro: raw.distro === "debian" ? "debian" : "alpine",
+    networkOn: typeof raw.networkOn === "boolean" ? raw.networkOn : DEFAULT_SETTINGS.networkOn,
+    wispUrl: typeof raw.wispUrl === "string" ? raw.wispUrl : DEFAULT_SETTINGS.wispUrl,
+    persistentDisk:
+      typeof raw.persistentDisk === "boolean" ? raw.persistentDisk : DEFAULT_SETTINGS.persistentDisk,
+  };
 }

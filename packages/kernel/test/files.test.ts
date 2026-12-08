@@ -24,4 +24,25 @@ describe("ProjectFiles", () => {
     const files = new ProjectFiles();
     expect(() => files.writeText("../evil.txt", "x")).toThrow();
   });
+
+  it("rejects empty paths and normalizes dot segments", () => {
+    const files = new ProjectFiles();
+    expect(() => files.writeText("", "x")).toThrow(/empty/);
+    expect(() => files.remove("")).toThrow(/empty/);
+    files.writeText("./a/./b.txt", "x");
+    expect(files.readText("a/b.txt")).toBe("x");
+  });
+
+  it("replaceAll removes stale directories and allows dir-to-file transitions", () => {
+    const files = new ProjectFiles({ "a/b.txt": "1", "keep.txt": "k" });
+    files.replaceAll({ a: "now a file" });
+    expect(files.listFiles()).toEqual(["a"]);
+    expect(files.readText("a")).toBe("now a file");
+  });
+
+  it("remove deletes directories recursively", () => {
+    const files = new ProjectFiles({ "d/e/f.txt": "1" });
+    files.remove("d");
+    expect(files.listFiles()).toEqual([]);
+  });
 });
