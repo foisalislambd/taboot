@@ -33,6 +33,13 @@ describe("ProjectFiles", () => {
     ).toEqual({ "main.py": "print(1)\n", "dir/a.txt": "yes" });
   });
 
+  it("hides staged runtime files from the project listing", () => {
+    const files = new ProjectFiles({ "main.py": "print(1)\n" });
+    files.fs.writeFile("/.taboot/python3", new Uint8Array([1, 2, 3]));
+    expect(files.listFiles()).toEqual(["main.py"]);
+    expect(files.toTree()).toEqual({ "main.py": "print(1)\n" });
+  });
+
   it("rejects paths that escape the project", () => {
     const files = new ProjectFiles();
     expect(() => files.writeText("../evil.txt", "x")).toThrow();

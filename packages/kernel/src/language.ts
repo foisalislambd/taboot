@@ -16,6 +16,8 @@ export type LanguageId =
   | "rust"
   | "ruby"
   | "php"
+  | "lua"
+  | "awk"
   | "makefile"
   | "dockerfile"
   | "static"
@@ -31,9 +33,9 @@ export interface LanguageInfo {
 
 const BY_EXTENSION: Readonly<Record<string, LanguageInfo>> = {
   py: { id: "python", label: "Python", monacoLanguage: "python" },
-  js: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
-  mjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
-  cjs: { id: "node", label: "Node.js", monacoLanguage: "javascript" },
+  js: { id: "node", label: "JavaScript", monacoLanguage: "javascript" },
+  mjs: { id: "node", label: "JavaScript", monacoLanguage: "javascript" },
+  cjs: { id: "node", label: "JavaScript", monacoLanguage: "javascript" },
   ts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
   mts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
   cts: { id: "typescript", label: "TypeScript", monacoLanguage: "typescript" },
@@ -45,6 +47,8 @@ const BY_EXTENSION: Readonly<Record<string, LanguageInfo>> = {
   rs: { id: "rust", label: "Rust", monacoLanguage: "rust" },
   rb: { id: "ruby", label: "Ruby", monacoLanguage: "ruby" },
   php: { id: "php", label: "PHP", monacoLanguage: "php" },
+  lua: { id: "lua", label: "Lua", monacoLanguage: "lua" },
+  awk: { id: "awk", label: "Awk", monacoLanguage: "plaintext" },
   html: { id: "static", label: "HTML", monacoLanguage: "html" },
   htm: { id: "static", label: "HTML", monacoLanguage: "html" },
   css: { id: "static", label: "CSS", monacoLanguage: "css" },
@@ -78,8 +82,28 @@ export type RunPlan =
   | { kind: "exec"; file: string; args: string[]; label: string }
   | { kind: "shell"; command: string; label: string };
 
-function shellQuote(arg: string): string {
+export function shellQuote(arg: string): string {
   return "'" + arg.replace(/'/g, "'\\''") + "'";
+}
+
+/** A shell run plan whose label is the command itself. */
+export function shellPlan(command: string): RunPlan {
+  return { kind: "shell", command, label: command };
+}
+
+/**
+ * Run `plan` with `binDir` first on PATH. Exec plans become a shell
+ * command so the extra directory is visible to the lookup. `$PATH` is
+ * left for the shell to expand; `binDir` is a fixed guest path.
+ */
+export function withPathPrefix(plan: RunPlan, binDir: string): RunPlan {
+  const prefix = `PATH="${binDir}:$PATH" `;
+  if (plan.kind === "shell") {
+    return { kind: "shell", command: prefix + plan.command, label: plan.label };
+  }
+  const args = plan.args.map(shellQuote).join(" ");
+  const command = `${prefix}${plan.file}${args ? ` ${args}` : ""}`;
+  return { kind: "shell", command, label: plan.label };
 }
 
 let runCounter = 0;
@@ -157,6 +181,10 @@ export function runPlanFor(guestPath: string): RunPlan | null {
       return { kind: "exec", file: "ruby", args: [guestPath], label: `ruby ${guestPath}` };
     case "php":
       return { kind: "exec", file: "php", args: [guestPath], label: `php ${guestPath}` };
+    case "lua":
+      return { kind: "exec", file: "lua", args: [guestPath], label: `lua ${guestPath}` };
+    case "awk":
+      return { kind: "exec", file: "awk", args: ["-f", guestPath], label: `awk -f ${guestPath}` };
     case "c": {
       // Unique output per run: two concurrent runs in one guest must not
       // overwrite each other's binary.

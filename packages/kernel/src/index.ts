@@ -16,6 +16,9 @@ export {
   isRunnable,
   planForShebang,
   runPlanFor,
+  shellPlan,
+  shellQuote,
+  withPathPrefix,
   type LanguageId,
   type LanguageInfo,
   type RunPlan,
@@ -43,4 +46,10 @@ export {
 } from "./session.js";
 export { inlineStaticSite, type StaticSite } from "./staticPreview.js";
 export { checkBrowserSupport, supportHints, type SupportReport } from "./support.js";
-export { TEMPLATES, templateById, type ProjectTemplate, type TemplateServer } from "./templates.js";
+export {
+  TEMPLATES,
+  templateById,
+  type ProjectTemplate,
+  type TemplateRuntime,
+  type TemplateServer,
+} from "./templates.js";

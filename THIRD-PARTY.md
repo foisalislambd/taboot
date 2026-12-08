@@ -29,6 +29,18 @@ distributions' own packages, each under its own licence (Alpine packages
 are predominantly MIT/BSD/Apache-2.0/GPL/LGPL as marked in each package).
 The images are **not** committed to this repository.
 
+## Bundled demo interpreters
+
+`apps/web/public/runtimes/` holds three static aarch64 Linux binaries
+the web demo copies into the guest on Run. They are fetched by the
+page (same origin), not linked into Taboot's JavaScript. Each is MIT
+licensed; see `apps/web/public/runtimes/NOTICE` for versions and
+upstream URLs.
+
+- MicroPython (python3) — https://github.com/micropython/micropython
+- QuickJS (qjs) — https://bellard.org/quickjs/
+- Lua (lua) — https://www.lua.org/
+
 ## Other dependencies
 
 Runtime and build dependencies (React, Vite, Monaco Editor, xterm.js,
