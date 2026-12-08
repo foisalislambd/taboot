@@ -254,6 +254,43 @@ label.check input { width: auto; }
   border-radius: 0.5rem; padding: 0.45rem 0.8rem; cursor: pointer; color: var(--text); font-size: 0.9rem; margin: 0;
 }
 
+.codicon-files:before { content: "\eaf0"; }
+.codicon-library:before { content: "\eb9c"; }
+.codicon-open-preview:before { content: "\eb28"; }
+.codicon-settings-gear:before { content: "\eb51"; }
+.codicon-new-file:before { content: "\ea7f"; }
+.codicon-new-folder:before { content: "\ea80"; }
+.codicon-folder:before { content: "\ea83"; }
+.codicon-folder-opened:before { content: "\eaf7"; }
+.codicon-close:before { content: "\ea76"; }
+.codicon-terminal:before { content: "\ea85"; }
+.codicon-output:before { content: "\eb9d"; }
+
+.activity-bar .codicon { font-size: 22px; }
+.title-menus { display: flex; align-items: center; gap: 0.2rem; }
+.title-menus button { border: 0; background: transparent; color: inherit; padding: 0.2rem 0.45rem; }
+.breadcrumbs { display: flex; gap: 0.15rem; align-items: center; padding: 0.15rem 0.7rem; color: var(--muted); font-size: 0.78rem; background: var(--bg); }
+.breadcrumbs button { border: 0; background: transparent; color: inherit; padding: 0; }
+.crumb-sep { opacity: 0.6; }
+.dirty-dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--text); display: inline-block; margin-right: 0.35rem; }
+.file-glyph { display: inline-grid; place-items: center; width: 1rem; margin-right: 0.35rem; font-size: 0.72rem; font-weight: 700; }
+.file-name.folder .codicon { margin-right: 0.35rem; color: #dcb67a; }
+.context-menu {
+  position: fixed; z-index: 50; min-width: 10rem; background: var(--panel); border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35); padding: 0.25rem; display: flex; flex-direction: column;
+}
+.context-menu button { border: 0; background: transparent; text-align: left; border-radius: 3px; }
+.context-menu button:hover { background: var(--hover); }
+.resizer.vertical { width: 4px; cursor: col-resize; position: absolute; top: 0; right: 0; bottom: 0; }
+.resizer.horizontal { height: 4px; cursor: row-resize; }
+.sidebar { position: relative; }
+.status-progress { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; }
+.import-dialog { padding: 1rem 1rem 1.2rem; }
+.import-dialog h2 { margin: 0.2rem 0 0.6rem; font-size: 1rem; }
+.import-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.panel-tabs .codicon { margin-right: 0.25rem; font-size: 14px; }
+.editor-tab .codicon { font-size: 12px; }
+
 @media (max-width: 860px) {
   .sidebar { position: absolute; z-index: 6; top: 2.2rem; bottom: 1.45rem; left: 3rem; box-shadow: 8px 0 24px rgba(0,0,0,0.35); }
   .preview-split { position: absolute; z-index: 6; inset: 2.2rem 0 1.45rem 3rem; width: auto; }

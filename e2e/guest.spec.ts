@@ -1,6 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { zipStore } from "../apps/web/src/lib/zip";
 
 const artifacts = process.env.TABOOT_ARTIFACTS ?? path.join("e2e", "artifacts");
 
@@ -201,6 +202,23 @@ test("each sample loads and the runnable ones print their marker", async ({ page
   const preview = page.frameLocator('iframe[title="Project preview"]');
   await expect(preview.locator("body")).toContainText(/./, { timeout: 15_000 });
   await shot(page, "10-static.png");
+
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByLabel("GitHub URL or owner/repo").fill("https://github.com/octocat/Hello-World");
+  await page.getByRole("button", { name: "Import from GitHub" }).click();
+  await expect(explorerFile(page, "README")).toBeVisible({ timeout: 60_000 });
+  await shot(page, "15-github-import.png");
+
+  const zipPath = path.join(artifacts, "sample-upload.zip");
+  await mkdir(artifacts, { recursive: true });
+  await writeFile(
+    zipPath,
+    zipStore([{ path: "hello.txt", data: new TextEncoder().encode("zip-import-ok\n") }]),
+  );
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.locator("input[accept='.zip,application/zip']").setInputFiles(zipPath);
+  await expect(explorerFile(page, "hello.txt")).toBeVisible({ timeout: 30_000 });
+  await shot(page, "16-zip-import.png");
 });
 
 test("node, vite, next, and go run in the guest", async ({ page }) => {
@@ -240,17 +258,56 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
     .toContain("node-ok");
   await shot(page, "11-node.png");
 
-  await page.getByRole("button", { name: "Templates", exact: true }).click();
-  await page.getByRole("button", { name: /Vite's dev server/ }).click();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(preview.locator("#marker")).toContainText("vite-ok", { timeout: 180_000 });
-  await shot(page, "12-vite.png");
+  async function runStarter(card: RegExp): Promise<void> {
+    await page.getByRole("button", { name: "Templates", exact: true }).click();
+    await page.getByRole("button", { name: card }).click();
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+  }
 
-  await page.getByRole("button", { name: "Templates", exact: true }).click();
-  await page.getByRole("button", { name: /Next\.js dev server/ }).click();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(preview.locator("#marker")).toContainText("next-ok", { timeout: 360_000 });
+  await runStarter(/official Vite vanilla/);
+  const counter = preview.getByRole("button", { name: /Count is/ });
+  await expect(counter).toContainText("Count is 0", { timeout: 180_000 });
+  await shot(page, "12-vite.png");
+  await counter.click();
+  await expect(counter).toContainText("Count is 1");
+  await page.locator(".editor-host").click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("document.querySelector('#app').textContent = 'edited-ok';\n");
+  await expect(preview.locator("#app")).toContainText("edited-ok", { timeout: 30_000 });
+  await shot(page, "12-vite-edited.png");
+
+  await runStarter(/official Vite React/);
+  await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
+  await shot(page, "12b-vite-react.png");
+  await preview.getByRole("button", { name: /Count is 0/ }).click();
+  await expect(preview.getByRole("button", { name: /Count is 1/ })).toBeVisible();
+  await shot(page, "12b-vite-react-clicked.png");
+
+  await runStarter(/official Vite Vue/);
+  await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
+  await shot(page, "12c-vite-vue.png");
+  await preview.getByRole("button", { name: /Count is 0/ }).click();
+  await expect(preview.getByRole("button", { name: /Count is 1/ })).toBeVisible();
+
+  await runStarter(/official Vite Svelte/);
+  await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
+  await shot(page, "12d-vite-svelte.png");
+  await preview.getByRole("button", { name: /Count is 0/ }).click();
+  await expect(preview.getByRole("button", { name: /Count is 1/ })).toBeVisible();
+
+  await runStarter(/express-generator/);
+  await expect(preview.locator("body")).toContainText("Welcome to Express", { timeout: 180_000 });
+  await shot(page, "12e-express.png");
+  await preview.getByRole("button", { name: "Ask the API" }).click();
+  await expect(preview.getByRole("button", { name: "express-ok" })).toBeVisible();
+
+  await runStarter(/create-next-app/);
+  await expect(preview.getByText("Get started by editing")).toBeVisible({ timeout: 360_000 });
   await shot(page, "13-next.png");
+  await expect(preview.getByRole("img", { name: "Next.js logo" })).toBeVisible();
+  await preview.getByRole("button", { name: "Count is 0" }).click();
+  await expect(preview.getByRole("button", { name: /Count is 1|next-ok/ })).toBeVisible({ timeout: 20_000 });
+  await shot(page, "13-next-api.png");
 
   await page.getByRole("button", { name: "Templates", exact: true }).click();
   await page.getByRole("button", { name: /official arm64/ }).click();

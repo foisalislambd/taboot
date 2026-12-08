@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { coiEnabled } from "./config";
 import { registerPreviewProxy } from "./lib/previewProxy";
+import "monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css";
 import "./styles.css";
 
 const storedTheme = (() => {

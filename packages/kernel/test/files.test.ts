@@ -12,6 +12,16 @@ describe("ProjectFiles", () => {
     expect(files.readText("new.txt")).toBeUndefined();
   });
 
+  it("round-trips binary files marked with @@b64", () => {
+    const png = new Uint8Array([137, 80, 78, 71, 0, 1, 2]);
+    const files = new ProjectFiles({ "assets/hero.png": "@@b64:" + Buffer.from(png).toString("base64"), "src/main.js": "ok" });
+    const raw = files.fs.readFile("/assets/hero.png");
+    expect(Array.from(raw)).toEqual(Array.from(png));
+    const copy = new ProjectFiles(files.toTree());
+    expect(Array.from(copy.fs.readFile("/assets/hero.png"))).toEqual(Array.from(png));
+    expect(copy.readText("src/main.js")).toBe("ok");
+  });
+
   it("round-trips through toTree/replaceAll", () => {
     const files = new ProjectFiles({ "a.txt": "1", "dir/b.txt": "2" });
     const tree = files.toTree();

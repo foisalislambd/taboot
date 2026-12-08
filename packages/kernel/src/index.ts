@@ -44,6 +44,7 @@ export {
   type NetworkConfig,
   type StreamingRun,
 } from "./session.js";
+export { detectProject, parseGithubUrl, type DetectedProject, type ProjectKind } from "./detect.js";
 export { inlineStaticSite, type StaticSite } from "./staticPreview.js";
 export { checkBrowserSupport, supportHints, type SupportReport } from "./support.js";
 export {

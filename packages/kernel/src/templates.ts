@@ -2,6 +2,7 @@
  * One-click starter projects. Pure data: the same templates drive the web
  * UI and the tests, so what a template promises is what it contains.
  */
+import { STARTER_FILES } from "./starterFiles.generated.js";
 
 export interface TemplateServer {
   /** Shell command (run with `sh -lc` in the guest, cwd = the server root). */
@@ -35,6 +36,11 @@ export interface TemplatePack {
   path?: string;
   /** `ln -sfn from to` after extract. `to` is `/work/node_modules`. */
   link?: { from: string; to: string };
+  /**
+   * Written into the guest after extract. A change makes the next Run
+   * unpack the pack again, so an updated archive replaces a cached one.
+   */
+  revision?: string;
 }
 
 export type TemplateGroup = "language" | "web";
@@ -368,9 +374,9 @@ No npm install: this file uses only \`node:http\`.
     name: "Express",
     mark: "Ex",
     group: "web",
-    description: "An Express server. Its node_modules are a prebuilt pack, so the guest never runs npm install.",
-    mainFile: "server.js",
-    server: { command: "node server.js", port: 8000 },
+    description: "The official express-generator app. Prebuilt modules, so the guest never runs npm install. The preview is the Express welcome page.",
+    mainFile: "views/index.ejs",
+    server: { command: "PORT=8000 node ./bin/www", port: 8000 },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
       {
@@ -380,50 +386,15 @@ No npm install: this file uses only \`node:http\`.
         link: { from: "/tmp/taboot-express/node_modules", to: "/work/node_modules" },
       },
     ],
-    files: {
-      "server.js": `import express from "express";
-
-const app = express();
-
-app.get("/", (_req, res) => {
-  res.type("html").send(\`<!doctype html>
-<html lang="en">
-  <head><meta charset="utf-8" /><title>Express on Taboot</title></head>
-  <body style="font-family: system-ui; background:#1e1e1e; color:#ddd; display:grid; place-items:center; min-height:100vh; margin:0">
-    <main>
-      <h1 id="marker">express-ok</h1>
-      <p>This response was built by Express, running in the guest.</p>
-    </main>
-  </body>
-</html>\`);
-});
-
-app.listen(8000, "127.0.0.1", () => {
-  console.log("express-ok listening on 8000");
-});
-`,
-      "package.json": `{
-  "name": "taboot-express",
-  "private": true,
-  "type": "module",
-  "dependencies": { "express": "5.3.0" }
-}
-`,
-      "README.md": `# Express
-
-Press **Run**. Taboot fetches Node (if needed) and a small prebuilt
-\`node_modules\` for Express, links it into the project, and starts
-the server. The guest has no network, so it does not run npm.
-`,
-    },
+    files: STARTER_FILES.express ?? {},
   },
   {
     id: "vite",
     name: "Vite",
     mark: "Vite",
     group: "web",
-    description: "Vite's dev server for a vanilla page. Modules are prebuilt for the guest; HMR is off because the preview is not a websocket.",
-    mainFile: "index.html",
+    description: "The official Vite vanilla starter. The counter runs in the preview. Saving a file reloads the page.",
+    mainFile: "src/main.js",
     server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
     packs: [
@@ -434,51 +405,14 @@ the server. The guest has no network, so it does not run npm.
         link: { from: "/tmp/taboot-vite/node_modules", to: "/work/node_modules" },
       },
     ],
-    files: {
-      "index.html": `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Vite on Taboot</title>
-  </head>
-  <body>
-    <h1 id="marker">vite-ok</h1>
-    <p id="app">The Vite dev server is starting this page.</p>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-`,
-      "src/main.js": `const app = document.querySelector("#app");
-if (app) app.textContent = "vite-ok — served by the Vite dev server in the guest.";
-`,
-      "vite.config.js": `import { defineConfig } from "vite";
-
-export default defineConfig({
-  server: { host: "127.0.0.1", port: 8000, strictPort: true, hmr: false },
-});
-`,
-      "package.json": `{
-  "name": "taboot-vite",
-  "private": true,
-  "type": "module",
-  "dependencies": { "vite": "6.4.6" }
-}
-`,
-      "README.md": `# Vite
-
-Press **Run**. The Vite dev server starts inside the guest from a
-prebuilt \`node_modules\` (including a static esbuild for musl).
-Hot reload is off: the preview talks to the guest over HTTP only.
-`,
-    },
+    files: STARTER_FILES.vite ?? {},
   },
   {
     id: "vite-react",
     name: "Vite React",
     mark: "React",
     group: "web",
-    description: "React on the Vite dev server. JSX is transformed in the guest by esbuild.",
+    description: "The official Vite React starter, including the counter. JSX is transformed in the guest.",
     mainFile: "src/App.jsx",
     server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
@@ -490,67 +424,14 @@ Hot reload is off: the preview talks to the guest over HTTP only.
         link: { from: "/tmp/taboot-vite/node_modules", to: "/work/node_modules" },
       },
     ],
-    files: {
-      "index.html": `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Vite React</title>
-  </head>
-  <body>
-    <p id="marker">vite-react-ok</p>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
-</html>
-`,
-      "src/main.jsx": `import { createRoot } from "react-dom/client";
-import App from "./App.jsx";
-
-createRoot(document.getElementById("root")).render(<App />);
-`,
-      "src/App.jsx": `export default function App() {
-  return (
-    <main style={{ fontFamily: "system-ui", color: "#ddd", background: "#1e1e1e", minHeight: "100vh", display: "grid", placeItems: "center", margin: 0 }}>
-      <h1>vite-react-ok</h1>
-    </main>
-  );
-}
-`,
-      "vite.config.js": `import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-
-export default defineConfig({
-  plugins: [react()],
-  server: { host: "127.0.0.1", port: 8000, strictPort: true, hmr: false },
-});
-`,
-      "package.json": `{
-  "name": "taboot-vite-react",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "vite": "6.4.6",
-    "@vitejs/plugin-react": "4.7.0"
-  }
-}
-`,
-      "README.md": `# Vite + React
-
-Press **Run** to start Vite in the guest. The React page is
-transformed there; dependencies come from the prebuilt pack.
-`,
-    },
+    files: STARTER_FILES["vite-react"] ?? {},
   },
   {
     id: "vite-vue",
     name: "Vite Vue",
     mark: "Vue",
     group: "web",
-    description: "A Vue single-file component on the Vite dev server.",
+    description: "The official Vite Vue starter, including the counter.",
     mainFile: "src/App.vue",
     server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
@@ -562,62 +443,14 @@ transformed there; dependencies come from the prebuilt pack.
         link: { from: "/tmp/taboot-vite/node_modules", to: "/work/node_modules" },
       },
     ],
-    files: {
-      "index.html": `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Vite Vue</title>
-  </head>
-  <body>
-    <p id="marker">vite-vue-ok</p>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-`,
-      "src/main.js": `import { createApp } from "vue";
-import App from "./App.vue";
-
-createApp(App).mount("#app");
-`,
-      "src/App.vue": `<script setup>
-</script>
-
-<template>
-  <main style="font-family: system-ui; color: #ddd; background: #1e1e1e; min-height: 100vh; display: grid; place-items: center">
-    <h1>vite-vue-ok</h1>
-  </main>
-</template>
-`,
-      "vite.config.js": `import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
-
-export default defineConfig({
-  plugins: [vue()],
-  server: { host: "127.0.0.1", port: 8000, strictPort: true, hmr: false },
-});
-`,
-      "package.json": `{
-  "name": "taboot-vite-vue",
-  "private": true,
-  "type": "module",
-  "dependencies": { "vue": "3.5.25", "vite": "6.4.6", "@vitejs/plugin-vue": "5.2.4" }
-}
-`,
-      "README.md": `# Vite + Vue
-
-Press **Run**. Vue's single-file component is compiled by Vite
-inside the guest.
-`,
-    },
+    files: STARTER_FILES["vite-vue"] ?? {},
   },
   {
     id: "vite-svelte",
     name: "Vite Svelte",
     mark: "Svelte",
     group: "web",
-    description: "A Svelte component on the Vite dev server.",
+    description: "The official Vite Svelte starter, including the counter.",
     mainFile: "src/App.svelte",
     server: { command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 8000 --strictPort", port: 8000 },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
@@ -629,63 +462,17 @@ inside the guest.
         link: { from: "/tmp/taboot-vite/node_modules", to: "/work/node_modules" },
       },
     ],
-    files: {
-      "index.html": `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Vite Svelte</title>
-  </head>
-  <body>
-    <p id="marker">vite-svelte-ok</p>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-`,
-      "src/main.js": `import { mount } from "svelte";
-import App from "./App.svelte";
-
-mount(App, { target: document.getElementById("app") });
-`,
-      "src/App.svelte": `<main style="font-family: system-ui; color: #ddd; background: #1e1e1e; min-height: 100vh; display: grid; place-items: center">
-  <h1>vite-svelte-ok</h1>
-</main>
-`,
-      "vite.config.js": `import { defineConfig } from "vite";
-import { svelte } from "@sveltejs/vite-plugin-svelte";
-
-export default defineConfig({
-  plugins: [svelte()],
-  server: { host: "127.0.0.1", port: 8000, strictPort: true, hmr: false },
-});
-`,
-      "svelte.config.js": `import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
-
-export default { preprocess: vitePreprocess() };
-`,
-      "package.json": `{
-  "name": "taboot-vite-svelte",
-  "private": true,
-  "type": "module",
-  "dependencies": { "svelte": "5.33.0", "vite": "6.4.6", "@sveltejs/vite-plugin-svelte": "5.1.0" }
-}
-`,
-      "README.md": `# Vite + Svelte
-
-Press **Run**. Svelte compiles inside the guest on the Vite dev server.
-`,
-    },
+    files: STARTER_FILES["vite-svelte"] ?? {},
   },
   {
     id: "next",
     name: "Next.js",
     mark: "Next",
     group: "web",
-    description: "Next.js dev server (App Router). The framework and its musl SWC binary are in a prebuilt pack.",
-    mainFile: "app/page.js",
+    description: "The official create-next-app starter (App Router, TypeScript, Tailwind). An API button calls a real route.",
+    mainFile: "app/page.tsx",
     server: {
-      command: "NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 8000",
+      command: "WATCHPACK_POLLING=true NEXT_TELEMETRY_DISABLED=1 node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 8000",
       port: 8000,
     },
     runtime: { bin: "node", asset: "node", label: "Node.js" },
@@ -695,45 +482,10 @@ Press **Run**. Svelte compiles inside the guest on the Vite dev server.
         label: "Next.js",
         dest: "/tmp/taboot-next",
         link: { from: "/tmp/taboot-next/node_modules", to: "/work/node_modules" },
+        revision: "next-15.5.29-typescript",
       },
     ],
-    files: {
-      "app/layout.js": `export const metadata = { title: "Next on Taboot" };
-
-export default function RootLayout({ children }) {
-  return (
-    <html lang="en">
-      <body style={{ fontFamily: "system-ui", background: "#1e1e1e", color: "#ddd", margin: 0 }}>{children}</body>
-    </html>
-  );
-}
-`,
-      "app/page.js": `export default function Page() {
-  return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
-      <h1 id="marker">next-ok</h1>
-    </main>
-  );
-}
-`,
-      "next.config.js": `/** @type {import('next').NextConfig} */
-const nextConfig = { reactStrictMode: true, devIndicators: false };
-module.exports = nextConfig;
-`,
-      "package.json": `{
-  "name": "taboot-next",
-  "private": true,
-  "scripts": { "dev": "next dev -H 127.0.0.1 -p 8000" },
-  "dependencies": { "next": "15.5.29", "react": "19.1.0", "react-dom": "19.1.0" }
-}
-`,
-      "README.md": `# Next.js
-
-Press **Run**. Next's dev server starts in the guest. The pack
-includes \`@next/swc-linux-arm64-musl\`, so compilation does not
-need network or a glibc dynamic linker.
-`,
-    },
+    files: STARTER_FILES.next ?? {},
   },
   {
     id: "go",
