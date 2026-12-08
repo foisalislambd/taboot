@@ -1,3 +1,13 @@
+export {
+  AGENT_TOOL_DEFINITIONS,
+  createAgentTools,
+  toAnthropicTools,
+  toOpenAiTools,
+  type AgentToolDefinition,
+  type AgentToolOptions,
+  type AgentToolSet,
+  type JsonSchema,
+} from "./agent.js";
 export { ProjectFiles, normalizeProjectPath } from "./files.js";
 export {
   detectLanguage,

@@ -76,7 +76,7 @@ jobs:
           node -e '
             const fs = require("fs");
             const v = process.env.VERSION;
-            for (const f of ["package.json", "apps/web/package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json"]) {
+            for (const f of ["package.json", "apps/web/package.json", "packages/kernel/package.json", "services/wisp/package.json", "packages/cli/package.json", "packages/distro-alpine/package.json", "packages/mcp/package.json"]) {
               const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
               pkg.version = v;
               fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
@@ -149,6 +149,7 @@ jobs:
           publish_npm services/wisp
           publish_npm packages/cli
           publish_npm packages/distro-alpine
+          publish_npm packages/mcp
 
       # GitHub Packages: the package scope must match the repo owner, so
       # the same code is published there under @<owner>/kernel etc.,
@@ -189,6 +190,7 @@ jobs:
           publish_ghp services/wisp wisp
           publish_ghp packages/cli cli
           publish_ghp packages/distro-alpine distro-alpine
+          publish_ghp packages/mcp mcp
 
       # LAST: the tag and the GitHub Release. The skip decision is based
       # on the release existing, so it is created only after every

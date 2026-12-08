@@ -151,17 +151,6 @@ label.check input { width: auto; }
   border: 1px dashed var(--border); border-radius: 0.5rem; padding: 1rem; text-align: center;
 }
 
-.ai-messages { display: flex; flex-direction: column; gap: 0.55rem; overflow-y: auto; }
-.ai-msg { border: 1px solid var(--border); border-radius: 0.55rem; padding: 0.5rem 0.6rem; background: var(--panel-2); }
-.ai-msg .ai-role { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.ai-msg pre { margin: 0.3rem 0 0; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 0.87rem; line-height: 1.45; }
-.ai-msg.user { border-color: var(--accent); }
-.ai-msg.error { border-color: var(--danger); }
-.ai-msg.tool pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.78rem; color: var(--muted); }
-.ai-input { display: flex; flex-direction: column; gap: 0.45rem; }
-.ai-input textarea { resize: vertical; }
-.ai-settings { border: 1px solid var(--border); border-radius: 0.55rem; padding: 0.2rem 0.7rem 0.7rem; background: var(--panel-2); }
-
 .settings-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.4rem 0 0.8rem; }
 .file-button {
   display: inline-block; background: var(--panel); border: 1px solid var(--border);

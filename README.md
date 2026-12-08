@@ -6,7 +6,7 @@ Taboot is a web platform that runs a **real Linux kernel** — compiled to
 WebAssembly by the [`unkernel`](https://github.com/pithings/unkernel)
 project — inside a browser tab, and wraps it in a friendly coding
 workspace: a file editor, a real terminal, one-click runs in any
-language, a live preview, and an AI coding panel. **No server-side
+language, and a live preview. **No server-side
 compute**: the machine that runs your code is the one in front of you.
 
 > **Status:** 0.1.0 — a working prototype. See
@@ -21,8 +21,7 @@ compute**: the machine that runs your code is the one in front of you.
   `npm install` — it is a computer, not a demo. (Installing packages
   needs guest networking via a Wisp proxy — see below.)
 - **Private by architecture.** Your code runs on your device. Project
-  files and the guest disk live in your browser's storage; the optional
-  AI panel uses *your own* API key, sent only to the endpoint you pick.
+  files and the guest disk live in your browser's storage.
 - **Every language.** Python, Node.js, shell, C, Go, Rust, Ruby, PHP —
   anything the guest's package manager carries.
 
@@ -41,9 +40,11 @@ compute**: the machine that runs your code is the one in front of you.
 - **Persistence**: the guest disk (installed packages, home dir)
   survives reloads via OPFS/IndexedDB; project files are kept on-device;
   whole-machine **snapshots** can be saved to a file and restored.
-- **AI vibe-coding panel**: describe what to build; the agent writes
-  files and runs commands in the guest to make it real. Bring your own
-  OpenAI-compatible API key — there is no hosted key and no fake mode.
+- **Bring your own AI**: Taboot ships no built-in AI. Instead,
+  `@taboot/kernel` exposes agent tools (files, shell, dev-server
+  checks, snapshots) with OpenAI and Anthropic adapters, and
+  `@taboot/mcp` serves the same tools over MCP — plug in any model or
+  agent you like. See [docs/AI.md](docs/AI.md).
 - **Networking (optional)**: guest internet through a Wisp proxy,
   limited by default to package registries and common dev hosts.
 - **Settings**: distro (Alpine/Debian), guest memory, networking,
@@ -53,9 +54,10 @@ compute**: the machine that runs your code is the one in front of you.
 
 ```
 browser tab
-├─ @taboot/web        React + Vite UI (editor, terminal, preview, AI)
+├─ @taboot/web        React + Vite UI (editor, terminal, preview)
 ├─ @taboot/kernel     typed wrapper: sessions, project files, run plans,
-│                     allowlists, snapshots, preview helpers
+│                     allowlists, snapshots, preview helpers, agent tools
+├─ @taboot/mcp        MCP stdio server: the agent tools over MCP (Node)
 └─ unkernel (npm)     Linux kernel → WebAssembly + TS SDK
         guest: Alpine/Debian • disk: distro image + OPFS data disk
                network: Wisp proxy • preview: vm.fetch to guest loopback
