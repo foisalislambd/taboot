@@ -198,7 +198,15 @@ jobs:
               }
               fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
             '
-            printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER" > .npmrc
+            # The registry mapping alone is not enough: npm also needs
+            # the auth line, or even the `npm view` existence check
+            # fails ENEEDAUTH (round-3 audit: the first run to reach
+            # this step died exactly there). ${NODE_AUTH_TOKEN} is
+            # expanded by npm from the step env, never written out.
+            {
+              printf "@%s:registry=https://npm.pkg.github.com\n" "$OWNER"
+              printf '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n'
+            } > .npmrc
             if npm view "@$OWNER/$NAME@$VERSION" version --registry https://npm.pkg.github.com >/dev/null 2>&1; then
               echo "@$OWNER/$NAME@$VERSION is already on GitHub Packages; skipping."
             else
