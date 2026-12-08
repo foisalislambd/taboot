@@ -88,7 +88,7 @@ export default function GuestBar() {
       <button id="stay" type="button" onClick={() => setStay((n) => n + 1)}>
         Stay {stay}
       </button>
-      <Link href="/about">About this starter</Link>
+      <Link href="/about" prefetch={false}>About this starter</Link>
       <button
         id="ask"
         type="button"

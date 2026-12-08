@@ -104,7 +104,10 @@ function guestResponse(target, request) {
       const timer = setTimeout(() => {
         channel.removeEventListener("message", onMessage);
         resolve({ error: "Guest preview timed out" });
-      }, 90000);
+      // Next's first compile under emulation takes a few minutes. Giving
+      // up at 90s returns 502 while the dev server is still working, and
+      // the iframe then never shows the page.
+      }, 360000);
       const onMessage = (message) => {
         const data = message.data;
         if (!data || data.id !== id) return;

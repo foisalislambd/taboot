@@ -79,9 +79,12 @@
       channel.postMessage({ type: "close", id: this._id });
     }
   }
-  TabootSocket.CONNECTING = 0;
-  TabootSocket.OPEN = 1;
-  TabootSocket.CLOSING = 2;
-  TabootSocket.CLOSED = 3;
+  // Next checks `socket.readyState !== socket.OPEN`. Those constants live
+  // on the prototype for a real WebSocket; a constructor-only copy makes
+  // every send look closed, so HMR pings and client navigation never finish.
+  TabootSocket.CONNECTING = TabootSocket.prototype.CONNECTING = 0;
+  TabootSocket.OPEN = TabootSocket.prototype.OPEN = 1;
+  TabootSocket.CLOSING = TabootSocket.prototype.CLOSING = 2;
+  TabootSocket.CLOSED = TabootSocket.prototype.CLOSED = 3;
   window.WebSocket = TabootSocket;
 })();

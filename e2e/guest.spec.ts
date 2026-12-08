@@ -345,7 +345,9 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
     await expect(stay).toHaveText("Stay 1", { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
   await preview.getByRole("link", { name: "About this starter" }).evaluate((node) => (node as HTMLAnchorElement).click());
-  await expect(preview.getByRole("heading", { name: "About this starter" })).toBeVisible({ timeout: 60_000 });
+  // /about is compiled on this click. One route compile is much smaller
+  // than the first page, and nothing else should be queued in front of it.
+  await expect(preview.getByRole("heading", { name: "About this starter" })).toBeVisible({ timeout: 120_000 });
   await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
   await shot(page, "13-next-nav.png");
   await preview.getByRole("button", { name: "Ask the API" }).evaluate((node) => (node as HTMLButtonElement).click());

@@ -174,7 +174,9 @@ async function openSocket(
   events.onOpen(accepted);
 
   const parser = createFrameParser((frame) => {
-    if (frame.opcode === 0x1) events.onText(new TextDecoder().decode(frame.payload));
+    // Dev servers sometimes send JSON as a binary frame. The iframe only
+    // has a text onmessage, so deliver both as text.
+    if (frame.opcode === 0x1 || frame.opcode === 0x2) events.onText(new TextDecoder().decode(frame.payload));
     else if (frame.opcode === 0x9) enqueue(encodeClientFrame(0xa, frame.payload));
     else if (frame.opcode === 0x8) finish("server closed");
   });

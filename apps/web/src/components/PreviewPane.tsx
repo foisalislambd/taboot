@@ -74,11 +74,13 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   const reloadFrame = useCallback(() => {
     const frame = frameRef.current;
     try {
+      // A new iframe src aborts the document Next is already compiling and
+      // starts that compile over. Reload the loaded document in place.
       frame?.contentWindow?.location.reload();
     } catch {
-      if (server) setFrameSrc(`${guestPreviewUrl(server.port, server.paths ?? "strip")}?reload=${Date.now()}`);
+      /* the document is not ours to reload yet */
     }
-  }, [server]);
+  }, []);
 
   const waitForServer = useCallback(async () => {
     if (!server) return;
@@ -106,6 +108,8 @@ export default function PreviewPane({ session, files, filesVersion, template, la
         activatePreview({ port: server.port, forward });
         if (gen !== startGenRef.current) return;
         setBlob(null);
+        frameLoaded.current = false;
+        proxyRetries.current = 0;
         setFrameSrc(guestPreviewUrl(server.port, server.paths ?? "strip"));
         setStatus("serving");
         setMessage(
@@ -155,6 +159,12 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   const reloadTimer = useRef<number | undefined>(undefined);
   const servedVersion = useRef<number | null>(null);
   const hmrSeen = useRef(false);
+  // True once the preview document has finished a load. File writes during
+  // boot used to call location.reload() (and, when that threw, navigate to
+  // `?reload=`), which queued extra compiles of `/` in front of client
+  // navigation.
+  const frameLoaded = useRef(false);
+  const proxyRetries = useRef(0);
   useEffect(() => {
     const onHmr = () => {
       hmrSeen.current = true;
@@ -164,6 +174,10 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   }, []);
   useEffect(() => {
     if (mode !== "guest" || status !== "serving" || !server) return;
+    if (!frameLoaded.current) {
+      servedVersion.current = filesVersion;
+      return;
+    }
     if (servedVersion.current === null) {
       servedVersion.current = filesVersion;
       return;
@@ -182,6 +196,8 @@ export default function PreviewPane({ session, files, filesVersion, template, la
 
   useEffect(() => {
     servedVersion.current = null;
+    frameLoaded.current = false;
+    proxyRetries.current = 0;
   }, [template?.id]);
 
   if (mode === "none") {
@@ -226,6 +242,21 @@ export default function PreviewPane({ session, files, filesVersion, template, la
           title="Project preview"
           src={frameSrc ?? blobUrl ?? undefined}
           sandbox={frameSrc ? "allow-scripts allow-same-origin" : "allow-scripts"}
+          onLoad={() => {
+            frameLoaded.current = true;
+            // The proxy gives up if a compile outlasts its budget. By then
+            // the dev server is usually finished, so one reload shows the page
+            // without starting a second compile from scratch.
+            let text = "";
+            try {
+              text = frameRef.current?.contentDocument?.body?.innerText ?? "";
+            } catch {
+              text = "";
+            }
+            if (!text.includes("Guest preview timed out") || proxyRetries.current >= 1) return;
+            proxyRetries.current += 1;
+            window.setTimeout(() => reloadFrame(), 500);
+          }}
         />
       ) : (
         <div className="preview-empty">
