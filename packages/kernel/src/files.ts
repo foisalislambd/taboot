@@ -83,7 +83,15 @@ export class ProjectFiles {
 
 /** Validate and normalize a project-relative path to its guest form (`/main.py`). Throws on empty paths and `..` escapes. */
 export function normalizeProjectPath(path: string): string {
-  const segments = path
+  // A guest-absolute path under the mount point names the same file:
+  // "/work/main.py" IS the project file "main.py" (callers — models
+  // especially — produce this spelling constantly). Strip that prefix,
+  // but only when the path really was absolute: a relative "work/x" is
+  // a file inside a "work" directory. "~/x" is the same shorthand.
+  // (Backslashes are ordinary POSIX filename characters, not
+  // separators, and are left alone on purpose.)
+  const unprefixed = path.replace(/^\/+work(?=\/|$)/, "").replace(/^~\//, "");
+  const segments = unprefixed
     .replace(/^\/+/, "")
     .split("/")
     .filter((s) => s !== "" && s !== ".");

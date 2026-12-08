@@ -6,7 +6,9 @@ this repo today; planned items are honest intentions, not promises.
 ## Shipped (0.1.0)
 
 - Monorepo: `@taboot/kernel` (SDK wrapper), `@taboot/web` (the app),
-  `@taboot/wisp` (proxy launcher), CI + GitHub Pages deploy, and the
+  `@taboot/wisp` (proxy launcher), `@taboot/cli` (local server),
+  `@taboot/distro-alpine` (image asset package), `@taboot/mcp` (MCP
+  server), CI + GitHub Pages deploy, and the
   VERSION.md-driven release pipeline (tag, GitHub Release, npm Trusted
   Publishing, GitHub Packages).
 - Workspace: file tree + Monaco, real guest shell in xterm.js, Run with

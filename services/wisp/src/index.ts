@@ -2,6 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -35,6 +36,10 @@ import { fileURLToPath } from "node:url";
  * Put a TLS-terminating reverse proxy (Caddy/nginx/Cloudflare) in front
  * of the upstream port and point VITE_WISP_URL / the app's Wisp
  * endpoint setting at wss://<your host>/.
+ *
+ * Set WISP_UPSTREAM_PORT (6001 in the example) so /healthz can probe
+ * the upstream's listener; without it /healthz reports process
+ * existence only. TABOOT_ALLOWLIST_PATH overrides the allowlist file.
  */
 
 function parsePort(raw: string | undefined): number {
@@ -49,24 +54,65 @@ function parsePort(raw: string | undefined): number {
 const port = parsePort(process.env.PORT);
 const host = process.env.HOST ?? "127.0.0.1";
 const upstreamCmd = process.env.WISP_UPSTREAM_CMD ?? "";
+// Optional: the TCP port the upstream listens on (on 127.0.0.1). When
+// set, /healthz probes it — process existence alone is not liveness:
+// a hung or not-yet-listening upstream is a running process too.
+const upstreamPort = ((): number | null => {
+  const raw = process.env.WISP_UPSTREAM_PORT;
+  if (!raw) return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    console.error(`[taboot-wisp] invalid WISP_UPSTREAM_PORT: ${raw} (want an integer 1-65535)`);
+    process.exit(1);
+  }
+  return value;
+})();
+
+let probeCache: { at: number; reachable: boolean } | null = null;
+function probeUpstream(): Promise<boolean> {
+  if (upstreamPort === null) return Promise.resolve(upstreamAlive);
+  if (probeCache && Date.now() - probeCache.at < 1000) return Promise.resolve(probeCache.reachable);
+  return new Promise((resolve) => {
+    const socket = connect(upstreamPort, "127.0.0.1");
+    const finish = (reachable: boolean): void => {
+      probeCache = { at: Date.now(), reachable };
+      socket.destroy();
+      resolve(reachable);
+    };
+    socket.setTimeout(500);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
 
 interface AllowlistFile {
   allow?: unknown;
 }
 
-// The shipped allowlist is part of the package's contract: if it cannot
-// be read or is malformed, fail loudly at startup instead of serving an
-// empty (possibly allow-all, depending on the consumer) policy.
+// The allowlist is part of the package's contract: if it cannot be
+// read or is malformed, fail loudly at startup instead of serving an
+// empty (possibly allow-all, depending on the consumer) policy. An
+// EMPTY list is malformed for the same reason: consumers disagree on
+// what it means (deny-all vs allow-all), so it must never load
+// silently. TABOOT_ALLOWLIST_PATH overrides the file location (the
+// upstream receives the same path as $TABOOT_ALLOWLIST_PATH).
+const allowlistUrl = process.env.TABOOT_ALLOWLIST_PATH
+  ? new URL(`file://${process.env.TABOOT_ALLOWLIST_PATH}`)
+  : new URL("../allowlist.json", import.meta.url);
 let allow: string[];
 try {
-  const raw = await readFile(new URL("../allowlist.json", import.meta.url), "utf8");
+  const raw = await readFile(allowlistUrl, "utf8");
   const parsed = JSON.parse(raw) as AllowlistFile;
   if (!Array.isArray(parsed.allow) || !parsed.allow.every((h) => typeof h === "string")) {
-    throw new Error("allowlist.json: 'allow' must be an array of host strings");
+    throw new Error("allowlist: 'allow' must be an array of host strings");
+  }
+  if (parsed.allow.length === 0 || parsed.allow.some((h) => h.trim() === "")) {
+    throw new Error("allowlist: 'allow' must not be empty or contain blank entries");
   }
   allow = parsed.allow;
 } catch (error) {
-  console.error("[taboot-wisp] cannot load allowlist.json:", error);
+  console.error("[taboot-wisp] cannot load the allowlist:", error);
   process.exit(1);
 }
 
@@ -111,7 +157,7 @@ function scheduleRestart(code: number | null): void {
 function startUpstream(): void {
   if (stopping) return;
   console.log(`[taboot-wisp] starting upstream: ${upstreamCmd}`);
-  const allowlistPath = fileURLToPath(new URL("../allowlist.json", import.meta.url));
+  const allowlistPath = fileURLToPath(allowlistUrl);
   const proc = spawn(upstreamCmd, {
     shell: true,
     detached: true,
@@ -147,7 +193,7 @@ function startUpstream(): void {
   });
 }
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => {
     stopping = true;
     if (restartTimer) clearTimeout(restartTimer);
@@ -161,30 +207,46 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 // --- Operator endpoints ----------------------------------------------------
 
 const server = createServer((req, res) => {
-  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-  if (pathname !== "/healthz" && pathname !== "/config") {
-    res.writeHead(404, { "content-type": "text/plain" });
-    res.end(
-      "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
-        "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
-        "and terminate wss:// at your reverse proxy.\n",
-    );
-    return;
-  }
-  if (req.method !== "GET") {
-    res.writeHead(405, { "content-type": "text/plain", allow: "GET" });
-    res.end("Method not allowed");
-    return;
-  }
-  if (pathname === "/healthz") {
-    const configured = upstreamCmd.length > 0;
-    const ok = !configured || upstreamAlive;
-    res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok, upstreamConfigured: configured, upstreamAlive }));
-    return;
-  }
-  res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify({ allowlist: allow }));
+  void (async () => {
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (pathname !== "/healthz" && pathname !== "/config") {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end(
+        "This is Taboot's Wisp launcher, not the Wisp endpoint itself.\n" +
+          "Configure WISP_UPSTREAM_CMD with a real Wisp server (see docs/HOSTING.md) " +
+          "and terminate wss:// at your reverse proxy.\n",
+      );
+      return;
+    }
+    if (req.method !== "GET") {
+      res.writeHead(405, { "content-type": "text/plain", allow: "GET" });
+      res.end("Method not allowed");
+      return;
+    }
+    if (pathname === "/healthz") {
+      const configured = upstreamCmd.length > 0;
+      // Liveness, honestly: the process must be up AND — when the
+      // operator told us where the upstream listens
+      // (WISP_UPSTREAM_PORT) — actually accepting TCP connections.
+      // Without a probe port, "alive" is process existence only, and
+      // the response says so via probe: "process".
+      const reachable = configured ? await probeUpstream() : null;
+      const ok = !configured || (upstreamAlive && reachable === true);
+      res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok,
+          upstreamConfigured: configured,
+          upstreamAlive,
+          upstreamReachable: reachable,
+          probe: upstreamPort === null ? "process" : "tcp",
+        }),
+      );
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ allowlist: allow }));
+  })();
 });
 server.listen(port, host, () => {
   console.log(`[taboot-wisp] launcher listening on ${host}:${port}`);

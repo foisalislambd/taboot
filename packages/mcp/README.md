@@ -34,10 +34,11 @@ Any MCP client (JSON config):
 
 | Variable | Meaning |
 |---|---|
-| `TABOOT_DISTRO` | `alpine` (default) or `debian` to fetch the named image, or a local path / https URL to an `.erofs` image used directly. |
-| `TABOOT_MEMORY_MB` | Guest RAM in MiB. |
-| `TABOOT_WISP_URL` | `wss://` URL of a Wisp server (see `@taboot/wisp`) for real guest networking. Unset = no network. |
-| `TABOOT_PERSIST_DISK` | `1` keeps a persistent data disk across boots. Default off in Node. |
+| `TABOOT_DISTRO` | `alpine` (default) or `debian` to fetch the named image (case-insensitive), or a local path / https URL to an `.erofs` image used directly. |
+| `TABOOT_MEMORY_MB` | Guest RAM in MiB, an integer between 128 and 16384. |
+| `TABOOT_WISP_URL` | `ws://` or `wss://` URL of a Wisp server (see `@taboot/wisp`) for real guest networking. Unset = no network. Invalid values fail startup with a clear error. |
+| `TABOOT_PERSIST_DISK` | `1` (also `true`/`yes`) asks for a persistent data disk across boots. Default off in Node. Note: data disks are browser stores (OPFS/IndexedDB) in the SDK, so in Node the request currently degrades — loudly, via a stderr warning — to no data disk. |
+| `TABOOT_BOOT_TIMEOUT_MS` | Deadline for a guest boot/reboot in ms (integer ≥ 1000, default 180000). A stalled boot fails instead of hanging the server. |
 
 ## Notes
 

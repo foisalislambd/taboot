@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "The Alpine Linux guest image for Taboot (erofs), published as an npm asset package so the web app can load it from an npm CDN. The image binary is fetched at release time and is not in git.",
   "license": "SEE LICENSE IN README.md",
+  "scripts": {
+    "prepack": "node check-image.mjs"
+  },
   "files": [
     "alpine.erofs",
     "README.md"

@@ -11,13 +11,20 @@ a Wisp protocol implementation.
 No maintained Wisp server is published on npm (verified 2026-12-08), and
 hand-rolling the protocol would be a security liability. This service:
 
-- serves `/healthz` (with real upstream liveness) and `/config`
-  (Taboot's host allowlist from `allowlist.json`) on `HOST`:`PORT`
-  (default `127.0.0.1:8080`),
+- serves `/healthz` and `/config` (Taboot's host allowlist from
+  `allowlist.json`) on `HOST`:`PORT` (default `127.0.0.1:8080`),
 - spawns and supervises an upstream Wisp server command from
   `WISP_UPSTREAM_CMD` (e.g. the reference Python server from
   MercuryWorkshop/wisp-server-python), with backoff restarts and
   signal forwarding.
+
+`/healthz` reports real liveness when you tell the launcher where the
+upstream listens: set `WISP_UPSTREAM_PORT` (e.g. `6001` for the
+example above) and the health check TCP-probes that port. Without it,
+`/healthz` can only report that the upstream PROCESS exists, and the
+response says so (`"probe": "process"`). The allowlist file can be
+overridden with `TABOOT_ALLOWLIST_PATH`; an empty or blank allowlist
+is a startup error, never a silent allow-all.
 
 **The launcher does not enforce the allowlist on traffic** — it
 proxies nothing. It exports the list to the upstream process as

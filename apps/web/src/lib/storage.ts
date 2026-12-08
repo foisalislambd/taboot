@@ -21,23 +21,6 @@ export function saveJSON(key: string, value: unknown): void {
   }
 }
 
-export function loadString(key: string, fallback = ""): string {
-  try {
-    return localStorage.getItem(PREFIX + key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-export function saveString(key: string, value: string): void {
-  try {
-    if (value) localStorage.setItem(PREFIX + key, value);
-    else localStorage.removeItem(PREFIX + key);
-  } catch {
-    // ignore
-  }
-}
-
 export interface TabootSettings {
   /** Guest RAM in MiB; 0 = automatic (the SDK picks per device). */
   memoryMiB: number;
@@ -60,11 +43,17 @@ export const DEFAULT_SETTINGS: TabootSettings = {
  * (devtools, older app versions), and a single corrupt field (e.g.
  * `wispUrl: 123`) must degrade to its default, never crash the boot.
  */
+/** The memory sizes the settings UI offers; anything else is not a usable value. */
+const MEMORY_OPTIONS: readonly number[] = [0, 512, 1024, 2048];
+
 export function loadSettings(): TabootSettings {
   const raw = loadJSON<Partial<TabootSettings>>("settings.v1", {});
   return {
+    // Only the offered sizes are accepted: a stored 37 or 1.5 (devtools
+    // edit, older version) would boot with a nonsense size and render
+    // as a blank select in the UI. Anything else degrades to automatic.
     memoryMiB:
-      typeof raw.memoryMiB === "number" && Number.isFinite(raw.memoryMiB) && raw.memoryMiB >= 0
+      typeof raw.memoryMiB === "number" && MEMORY_OPTIONS.includes(raw.memoryMiB)
         ? raw.memoryMiB
         : DEFAULT_SETTINGS.memoryMiB,
     distro: raw.distro === "debian" ? "debian" : "alpine",

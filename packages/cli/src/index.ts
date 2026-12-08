@@ -124,28 +124,53 @@ async function serveFile(
   info: Stats,
 ): Promise<void> {
   const size = info.size;
-  const etag = `W/"${size}-${Math.trunc(info.mtimeMs)}"`;
+  // A STRONG etag (size + mtime + inode): strong comparison is what
+  // If-Range requires, and a weak etag could never match it — with a
+  // weak validator every If-Range would silently degrade to a 200.
+  const etag = `"${size}-${Math.trunc(info.mtimeMs)}-${info.ino}"`;
+  const lastModified = info.mtime.toUTCString();
   const headers: Record<string, string> = {
     ...ISOLATION_HEADERS,
     "content-type": contentTypeFor(filePath),
     "cache-control": cacheControlFor(filePath),
     "accept-ranges": "bytes",
     etag,
-    "last-modified": info.mtime.toUTCString(),
+    "last-modified": lastModified,
   };
 
-  // Conditional GET: a fresh validator answers 304 (ranges excluded).
+  // Conditional requests (RFC 9110 §13). If-None-Match uses WEAK
+  // comparison and a comma-separated list, and takes precedence over
+  // Range: a matching validator answers 304 even for a ranged request.
   const ifNoneMatch = req.headers["if-none-match"];
-  if (!req.headers.range && ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === "*")) {
-    res.writeHead(304, headers);
-    res.end();
-    return;
+  if (ifNoneMatch) {
+    const candidates = ifNoneMatch.split(",").map((value) => value.trim());
+    const matched = candidates.some(
+      (value) => value === "*" || value === etag || value === `W/${etag}`,
+    );
+    if (matched) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+  } else {
+    // If-Modified-Since is only consulted when If-None-Match is absent.
+    const ifModifiedSince = req.headers["if-modified-since"];
+    if (ifModifiedSince) {
+      const since = Date.parse(ifModifiedSince);
+      if (!Number.isNaN(since) && Math.floor(info.mtimeMs / 1000) <= Math.floor(since / 1000)) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+    }
   }
 
   // If-Range: a stale validator means the range no longer applies.
+  // The comparison is STRONG: a weak (W/-prefixed) validator never
+  // matches; a date value matches the Last-Modified date exactly.
   let rangeHeader = req.headers.range;
   const ifRange = req.headers["if-range"];
-  if (rangeHeader && ifRange && ifRange !== etag && ifRange !== info.mtime.toUTCString()) {
+  if (rangeHeader && ifRange && ifRange !== etag && ifRange !== lastModified) {
     rangeHeader = undefined;
   }
 
@@ -200,7 +225,8 @@ async function main(): Promise<void> {
         }
         const url = new URL(req.url, "http://localhost");
         const rawPath = url.pathname;
-        if (decodePath(rawPath) === null) {
+        const decodedPath = decodePath(rawPath);
+        if (decodedPath === null) {
           sendText(res, 400, "Bad request");
           return;
         }
@@ -231,17 +257,24 @@ async function main(): Promise<void> {
             sendText(res, 403, "Forbidden");
             return;
           }
-          await serveFile(res, req, real, info);
+          // Stat the REAL path: the earlier stat described the link,
+          // and its size/mtime would be served alongside the target's
+          // bytes if the two ever disagree.
+          await serveFile(res, req, real, await stat(real));
         } catch (error) {
           const code = (error as NodeJS.ErrnoException).code;
           if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-          // SPA fallback only for navigation-like requests: an HTML
-          // accept header, and never for asset/distro paths — a missing
-          // chunk or distro image must be a real 404, not index.html.
+          // SPA fallback only for navigation-like requests. All checks
+          // run on the DECODED path: testing the raw (still-encoded)
+          // path let /%61ssets/missing.js slip past the asset rule and
+          // return index.html for a missing chunk. A missing path with
+          // a file extension is never a navigation either.
           const accept = req.headers.accept ?? "";
-          const assetPath = urlPath.startsWith("/assets/") || urlPath.startsWith("/distros/");
-          if (!assetPath && accept.includes("text/html")) {
-            const entry = path.join(root, "index.html");
+          const assetPath = decodedPath.startsWith("/assets/") || decodedPath.startsWith("/distros/");
+          const lastSegment = decodedPath.slice(decodedPath.lastIndexOf("/") + 1);
+          const looksLikeFile = lastSegment.includes(".");
+          if (!assetPath && !looksLikeFile && accept.includes("text/html")) {
+            const entry = await realpath(path.join(root, "index.html"));
             await serveFile(res, req, entry, await stat(entry));
           } else {
             sendText(res, 404, "Not found");
