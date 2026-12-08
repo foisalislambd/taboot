@@ -355,12 +355,14 @@ header control — the GitHub Pages build).
 
 ## Hosting & deployment
 
-**Primary: GitHub Pages + GitHub Releases.**
+**Primary: GitHub Pages.**
 `.github/workflows/pages.yml` deploys the site on every push to
-`main`; the distro images live as Release assets (tag `distros-v1`),
-never in git, and because Pages cannot set COOP/COEP headers, the
-Pages build registers a small service worker that adds the isolation
-headers (coi-serviceworker technique).
+`main`. The distro images are copied into that artifact (same origin
+as the page). Release assets (tag `distros-v1`) are what the CLI
+downloads; a browser cannot fetch them, because the redirect sends no
+`Access-Control-Allow-Origin`. Pages cannot set COOP/COEP headers, so
+the Pages build registers a service worker that adds them on the
+document (coi-serviceworker technique).
 **Alternative: Cloudflare Pages** (or any static host that can set
 real headers — no service worker needed). The `taboot` CLI is the
 zero-config local option. Full guide: [docs/HOSTING.md](docs/HOSTING.md).

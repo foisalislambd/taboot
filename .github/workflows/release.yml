@@ -105,10 +105,6 @@ jobs:
 
       - name: Install, check and build
         if: steps.decide.outputs.action == 'release'
-        env:
-          # The shipped web build must point at the hosted distro
-          # image: a clean checkout has no local .erofs (gitignored).
-          VITE_DISTRO_URL: https://github.com/${{ github.repository }}/releases/download/distros-v1/alpine.erofs
         run: |
           npm ci
           # typecheck builds @taboot/kernel first. mcp typechecks against

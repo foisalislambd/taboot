@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/web/dist-pages/
 *.tsbuildinfo
 
 # Guest toolchains fetched by scripts/fetch-runtimes.mjs (too big for git).
@@ -36,6 +37,7 @@ release-assets/
 test-results/
 playwright-report/
 e2e/artifacts/
+e2e/artifacts-pages/
 blob-report/
 
 # Logs / OS / editor

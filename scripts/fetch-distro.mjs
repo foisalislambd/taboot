@@ -161,8 +161,9 @@ api.github.com). Upload the images with your own GitHub token:
 
   gh release upload ${tag} ${files.map((f) => `'${f}'`).join(" ")} --repo ${repoSlug} --clobber
 
-Then set VITE_DISTRO_URL=https://github.com/${repoSlug}/releases/download/${tag}/alpine.erofs
-in the web build (the GitHub Pages workflow already does this).
+The CLI downloads from that release. Do not point the browser build at it:
+GitHub Release assets send no Access-Control-Allow-Origin. GitHub Pages
+copies the images into the site (see .github/workflows/pages.yml).
 `);
   process.exit(2);
 }

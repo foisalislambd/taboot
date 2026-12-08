@@ -8,8 +8,12 @@
  *   its scripts. Scope is the whole app, because a worker registered only
  *   under /__guest__/ does not see the iframe's requests.
  * - Optional cross-origin isolation (registered as taboot-sw.js?coi=1).
- *   GitHub Pages cannot set COOP/COEP. The worker re-serves responses
- *   with those headers. Hosts that already send the headers omit ?coi=1.
+ *   GitHub Pages cannot set COOP/COEP. The worker re-serves document
+ *   navigations with those headers, then the page reloads once.
+ *   Other responses (including the distro image's Range/206 reads, and
+ *   blob: URLs) are not rewritten: rebuilding a 206 in the worker drops
+ *   the body on Chrome, including Chrome on Android. Hosts that already
+ *   send the headers omit ?coi=1.
  */
 
 const channel = new BroadcastChannel("taboot-guest-preview");
@@ -112,6 +116,12 @@ function coiResponse(request) {
   return fetch(request)
     .then((response) => {
       if (response.status === 0) return response;
+      // 204/205/304 must not grow a body. 206 is the distro image's
+      // range response; constructing a new Response for it fails in
+      // Chrome and the kernel then reports "Failed to fetch".
+      if (response.status === 204 || response.status === 205 || response.status === 206 || response.status === 304) {
+        return response;
+      }
       const headers = new Headers(response.headers);
       headers.set("Cross-Origin-Opener-Policy", "same-origin");
       headers.set("Cross-Origin-Embedder-Policy", "require-corp");
@@ -138,10 +148,10 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
-    if (coi) event.respondWith(coiResponse(request));
-    return;
-  }
+  // Cross-origin and blob: fetches are the browser's. Rewriting them
+  // cannot add CORS that the asset host did not send, and a service
+  // worker fetch of a blob URL does not answer Range.
+  if (url.origin !== self.location.origin || url.protocol === "blob:") return;
   // Navigations must be answered without waiting on the resulting client,
   // or the worker deadlocks the load (including a reload of this app).
   const direct = guestTarget(url);
@@ -160,7 +170,6 @@ self.addEventListener("fetch", (event) => {
       if (previewPort != null && (await isSrcdocClient(event))) {
         return guestResponse(previewPort, url.pathname + url.search);
       }
-      if (coi) return coiResponse(request);
       return fetch(request);
     })(),
   );

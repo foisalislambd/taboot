@@ -33,18 +33,31 @@ primary launch path: once the repo is public, Pages is free.
 
 - **The catch:** Pages cannot set response headers, so the Pages build
   sets `VITE_COI=1` and the app registers
-  `apps/web/public/coi-serviceworker.js` — an original implementation
-  of the coi-serviceworker technique (MIT; credited in THIRD-PARTY.md).
-  It re-serves the page with COOP/COEP headers; the browser reloads
-  once, and from then on the page is cross-origin isolated.
-- **Big files:** the distro images are **GitHub Release assets** (tag
-  `distros-v1`), never committed to git. The workflow points
-  `VITE_DISTRO_URL` / `VITE_DEBIAN_URL` at
-  `https://github.com/<owner>/taboot/releases/download/distros-v1/alpine.erofs`
-  (the workflow builds this URL from `github.repository`, so it follows
-  the repo if it moves to an organization). Release asset downloads
-  support Range requests and send CORS headers. The kernel wasm is
-  bundled into the Pages artifact from the npm package.
+  `apps/web/public/taboot-sw.js?coi=1`, which re-serves the **document**
+  with COOP/COEP (the coi-serviceworker technique; MIT, credited in
+  THIRD-PARTY.md). The browser reloads once, and from then on the page
+  is cross-origin isolated. The worker does not rewrite other
+  responses: the guest image is read with `Range`, and rebuilding a
+  206 response inside the worker drops the body on Chrome (desktop and
+  Android). Same-origin files, including that image, are allowed under
+  COEP without extra headers.
+- **Big files:** the distro images are fetched during the Pages build
+  (`scripts/fetch-distro.mjs --debian`) into `apps/web/public/distros/`
+  and deployed **next to the app**, at
+  `/<repo>/distros/alpine.erofs` and `/<repo>/distros/debian.erofs`.
+  They are not committed (gitignored). Alpine is about 4 MB; Debian is
+  about 74 MB. A published Pages site must stay under 1 GB, and the
+  workflow fails the deploy if the artifact exceeds 900 MB. Both
+  images fit together with the same-origin runtimes the web build
+  fetches (Node, Go, libgcc, framework packs — those URLs are
+  `${BASE_URL}runtimes/…`, not a third-party host).
+  **Do not point the page at the GitHub Release asset URL.** That URL
+  302s to `release-assets.githubusercontent.com`, and neither response
+  sends `Access-Control-Allow-Origin`, so `fetch` from the Pages origin
+  fails (`distro: Failed to fetch`) even though a normal download in
+  `curl` works. The kernel wasm is bundled into the Pages artifact
+  from the npm package. The `distros-v1` release is still how the
+  **CLI** (Node, no browser CORS) downloads an image.
 - **Publish the images once (owner, with a plain GitHub token):**
   ```sh
   npm run fetch-distro -- --debian          # downloads + verifies the images
@@ -90,12 +103,12 @@ worker entirely:
    The Vite dev/preview servers set the same headers automatically
    (see `apps/web/vite.config.ts`); do **not** set `VITE_COI` on this
    host.
-3. Distro images: either commit-free hosting under `/distros/` on the
-   same Pages project (`npm run fetch-distro` into
-   `apps/web/public/distros/` before building — the files are
-   gitignored but deployable), or keep them on GitHub Releases and set
-   `VITE_DISTRO_URL` to the release asset URL in the build
-   environment.
+3. Distro images: `npm run fetch-distro` into
+   `apps/web/public/distros/` before building (the files are
+   gitignored but deployable). The page loads them from the same
+   origin. A `VITE_DISTRO_URL` may name another host only when that
+   host sends CORS headers and answers `Range` with 206. A GitHub
+   Release asset URL does neither from a browser.
 
 Any other host works if it can: serve static files, set the two
 headers (or accept the coi-serviceworker build), and serve the distro
@@ -132,25 +145,29 @@ and set the endpoint in the app's Settings (or bake it in with
 proxy for defense in depth; the in-page policy is a client-side
 control, not a security boundary for a hostile guest.
 
-## Distro image sources (all three, via `VITE_DISTRO_URL`)
+## Distro image sources
 
-The app takes the image location from `VITE_DISTRO_URL` (Alpine) /
-`VITE_DEBIAN_URL` (Debian) at build time; any of these works:
+At boot the page probes, in order:
 
-1. **Self-hosted** — `npm run fetch-distro` puts the image in
-   `apps/web/public/distros/`; it is served as `/distros/alpine.erofs`
-   by the same host as the app. Simplest, same-origin.
-2. **GitHub Release assets** —
-   `https://github.com/<owner>/taboot/releases/download/distros-v1/alpine.erofs`.
-   Used by the GitHub Pages build. Release downloads support Range and
-   send CORS headers.
-3. **npm CDN (Alpine only)** — the image is also published as the npm
-   asset package `@taboot/distro-alpine`:
-   `https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.2/alpine.erofs`
-   (unpkg works too). **Size limit, honestly:** jsDelivr will not serve
-   individual files over ~20 MB. Alpine (~4 MB) fits; Debian (~78 MB)
-   does not — there is deliberately no `@taboot/distro-debian`, and
-   Debian stays on options 1–2.
+1. **Same origin** — `npm run fetch-distro` (add `--debian` for Debian)
+   puts the image in `apps/web/public/distros/`. The app requests
+   `<base>distros/alpine.erofs`. This is what GitHub Pages deploys.
+   The host must answer `Range` with **206**; the kernel rejects a
+   200 that ignored the range.
+2. **`VITE_DISTRO_URL` / `VITE_DEBIAN_URL`**, when the build set one
+   and a browser can actually fetch it (CORS **and** Range). A GitHub
+   Release asset URL is skipped: the redirect has no
+   `Access-Control-Allow-Origin`.
+3. **npm CDN, Alpine only** — `@taboot/distro-alpine` on jsDelivr
+   (`https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@<version>/alpine.erofs`).
+   It sends CORS headers, but it does **not** honor `Range` (a ranged
+   GET comes back 200 with the whole file). The page buffers that
+   ~4 MB body and gives the kernel a `blob:` URL, which does support
+   Range. jsDelivr will not serve a file much over 20 MB, so there is
+   no Debian package. Debian on Pages is the same-origin file.
+
+If every probe fails, the boot screen lists the URLs and the reason
+instead of a bare `Failed to fetch`.
 
 ## Running locally without deploying
 

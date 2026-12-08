@@ -57,6 +57,6 @@ export function registerPreviewProxy(): void {
   const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
   const coi = import.meta.env.VITE_COI === "1" ? "?coi=1" : "";
   void navigator.serviceWorker
-    .register(`${base}taboot-sw.js${coi}`)
+    .register(`${base}taboot-sw.js${coi}`, { updateViaCache: "none" })
     .catch((error: unknown) => console.warn("[taboot] service worker failed:", error));
 }

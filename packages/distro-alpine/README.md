@@ -8,9 +8,11 @@ npm CDN:
 https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.2/alpine.erofs
 ```
 
-(Point the app at it with `VITE_DISTRO_URL` — see the repo's
-`docs/HOSTING.md` for all three distro sources: self-hosted, GitHub
-Release assets, npm CDN.)
+The web app uses this URL only as a fallback, and only by buffering
+the file into a blob: jsDelivr does not honor HTTP Range, which the
+kernel requires. Prefer serving `distros/alpine.erofs` from the same
+origin (see `docs/HOSTING.md`). GitHub Release asset URLs are not a
+browser source — they send no `Access-Control-Allow-Origin`.
 
 Notes:
 

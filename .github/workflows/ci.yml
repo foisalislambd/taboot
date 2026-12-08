@@ -39,3 +39,22 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser smoke (boot the guest)
         run: npm run test:e2e
+      # The CLI smoke above passes --distro, so it never fetches the
+      # image the way GitHub Pages does. This build is the Pages
+      # layout: base /taboot/, service-worker isolation, Alpine copied
+      # into the artifact, no --distro override.
+      - name: Build the Pages-style site
+        env:
+          VITE_BASE: /taboot/
+          VITE_COI: "1"
+        run: |
+          mkdir -p apps/web/public/distros
+          cp packages/distro-alpine/alpine.erofs apps/web/public/distros/alpine.erofs
+          npm run build -w @taboot/web -- --outDir dist-pages
+          if grep -R -l "releases/download/distros-v1" apps/web/dist-pages/assets/*.js; then
+            echo "Pages bundle still points at a GitHub Release distro URL"
+            exit 1
+          fi
+          test -s apps/web/dist-pages/distros/alpine.erofs
+      - name: Pages-layout browser smoke (same-origin distro, service worker)
+        run: npm run test:e2e:pages
