@@ -1,5 +1,6 @@
 import type { TabootSession } from "@taboot/kernel";
 import { bindHmrBridge, setHmrPort } from "./hmrBridge";
+import { reportGlobalProblem } from "./problems";
 
 const CHANNEL = "taboot-guest-preview";
 
@@ -113,7 +114,11 @@ export function registerPreviewProxy(): void {
   const coi = import.meta.env.VITE_COI === "1" ? "?coi=1" : "";
   void navigator.serviceWorker
     .register(`${base}taboot-sw.js${coi}`, { updateViaCache: "none" })
-    .catch((error: unknown) => console.warn("[taboot] service worker failed:", error));
+    .catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn("[taboot] service worker failed:", message);
+      reportGlobalProblem("service-worker", message);
+    });
 }
 
 /** Tell the worker how to map this preview, and allow its HMR sockets. */

@@ -55,7 +55,7 @@ export default function BootScreen({ phase, progress, hints, error, onRetry }: P
 
         {phase === "error" && (
           <>
-            <p className="boot-status warn" role="alert">The guest failed to boot.</p>
+            <p className="boot-status warn" role="alert">{error?.split("\n").find((line) => line.trim()) || "The guest failed to boot."}</p>
             {error && <pre className="boot-error">{error}</pre>}
             <button type="button" className="primary" onClick={onRetry}>
               Try again

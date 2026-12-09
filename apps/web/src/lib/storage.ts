@@ -30,6 +30,42 @@ export interface TabootSettings {
   persistentDisk: boolean;
 }
 
+export interface WorkspaceLayout {
+  tabs: string[];
+  activeFile: string | null;
+  side: "explorer" | "settings" | null;
+  showPreview: boolean;
+  panelOpen: boolean;
+  panelTab: "terminal" | "output" | "problems";
+  sidebarWidth: number;
+  panelHeight: number;
+  activityOpen: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Last tabs, open file, and workbench layout. Null when this browser has none yet. */
+export function loadWorkspace(): WorkspaceLayout | null {
+  const raw = loadJSON<unknown>("workspace.v1", null);
+  if (!isRecord(raw) || !Array.isArray(raw.tabs)) return null;
+  const tabs = raw.tabs.filter((item): item is string => typeof item === "string" && item.length > 0);
+  const panelTab = raw.panelTab === "output" || raw.panelTab === "problems" || raw.panelTab === "terminal" ? raw.panelTab : "terminal";
+  const side = raw.side === "explorer" || raw.side === "settings" || raw.side === null ? raw.side : "explorer";
+  return {
+    tabs,
+    activeFile: typeof raw.activeFile === "string" ? raw.activeFile : null,
+    side,
+    showPreview: raw.showPreview === true,
+    panelOpen: raw.panelOpen !== false,
+    panelTab,
+    sidebarWidth: typeof raw.sidebarWidth === "number" && raw.sidebarWidth >= 180 && raw.sidebarWidth <= 480 ? raw.sidebarWidth : 264,
+    panelHeight: typeof raw.panelHeight === "number" && raw.panelHeight >= 96 && raw.panelHeight <= 480 ? raw.panelHeight : 220,
+    activityOpen: raw.activityOpen !== false,
+  };
+}
+
 export const DEFAULT_SETTINGS: TabootSettings = {
   memoryMiB: 0,
   distro: "alpine",

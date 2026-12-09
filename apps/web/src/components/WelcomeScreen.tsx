@@ -24,6 +24,8 @@ interface Props {
   progress: string;
   onPick: (template: ProjectTemplate) => void;
   onClose?: () => void;
+  onImportGithub?: (url: string) => void;
+  onImportZip?: (file: File) => void;
 }
 
 const GROUPS: { id: TemplateGroup | "all"; label: string }[] = [
@@ -33,8 +35,9 @@ const GROUPS: { id: TemplateGroup | "all"; label: string }[] = [
 ];
 
 /** The start screen: searchable template cards. */
-export default function WelcomeScreen({ booting, progress, onPick, onClose }: Props) {
+export default function WelcomeScreen({ booting, progress, onPick, onClose, onImportGithub, onImportZip }: Props) {
   const [query, setQuery] = useState("");
+  const [github, setGithub] = useState("");
   const [group, setGroup] = useState<TemplateGroup | "all">("all");
   const needle = query.trim().toLowerCase();
   const visible = useMemo(
@@ -53,7 +56,7 @@ export default function WelcomeScreen({ booting, progress, onPick, onClose }: Pr
         <header className="welcome-head">
           <p className="welcome-kicker">Taboot</p>
           <h1>Start something</h1>
-          <p>Pick a language or a web app. It loads into the editor and runs in the Linux guest in this tab.</p>
+          <p>Pick a language or a web app. It opens in the editor and runs immediately. A dev server opens the preview when it is ready. Drop a folder or zip anywhere, or paste a GitHub URL.</p>
           {booting && (
             <p className="boot-status" role="status">
               Booting Linux… {progress}
@@ -88,6 +91,42 @@ export default function WelcomeScreen({ booting, progress, onPick, onClose }: Pr
             </button>
           )}
         </div>
+        {(onImportGithub || onImportZip) && (
+          <form
+            className="welcome-import"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const url = github.trim();
+              if (!url || !onImportGithub) return;
+              onImportGithub(url);
+            }}
+          >
+            <input
+              aria-label="GitHub URL"
+              placeholder="Paste a GitHub URL — https://github.com/owner/repo"
+              value={github}
+              onChange={(event) => setGithub(event.target.value)}
+            />
+            <button type="submit" disabled={!github.trim()}>
+              Import URL
+            </button>
+            {onImportZip && (
+              <label className="file-button">
+                Open a zip
+                <input
+                  type="file"
+                  accept=".zip,application/zip"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) onImportZip(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+          </form>
+        )}
         <div className="welcome-grid">
           {visible.map((template) => (
             <button

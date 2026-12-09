@@ -20,13 +20,15 @@ interface Props {
   onText: (text: string) => void;
   /** The command has been entered. The preview can start waiting for the port. */
   onCommand?: () => void;
+  /** The shell returned to the prompt with a non-zero status, or setup threw. */
+  onProblem?: (message: string) => void;
 }
 
 /**
  * One VS Code-style task terminal. It types the real guest command at a
  * shell prompt and streams that process's output. Stop sends Ctrl+C.
  */
-export default function TaskTerminal({ session, runId, stopId, active, runnerRef, onRunning, onText, onCommand }: Props) {
+export default function TaskTerminal({ session, runId, stopId, active, runnerRef, onRunning, onText, onCommand, onProblem }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -34,10 +36,12 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
   const onRunningRef = useRef(onRunning);
   const onTextRef = useRef(onText);
   const onCommandRef = useRef(onCommand);
+  const onProblemRef = useRef(onProblem);
   const generation = useRef(0);
   onRunningRef.current = onRunning;
   onTextRef.current = onText;
   onCommandRef.current = onCommand;
+  onProblemRef.current = onProblem;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -88,6 +92,7 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
     let pty: Pty | undefined;
     let sentCommand = false;
     let lengthAtEnter = 0;
+    let exitReported = false;
     let buffer = "";
     const gen = ++generation.current;
 
@@ -112,7 +117,15 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
               // after the enter. Matching the prompt string anywhere also
               // matches the PS1 assignment and the preview URL.
               if (generation.current !== gen || !sentCommand || buffer.length <= lengthAtEnter) return;
-              if (buffer.endsWith(PROMPT)) onRunningRef.current(false);
+              if (!buffer.endsWith(PROMPT)) return;
+              onRunningRef.current(false);
+              if (exitReported) return;
+              const status = buffer.match(/\[taboot\] exited (\d+)/);
+              if (!status) return;
+              exitReported = true;
+              const code = Number(status[1]);
+              if (code === 0 || code === 130 || code === 143) return;
+              onProblemRef.current?.(`The command exited with status ${code}.`);
             },
           }),
         )
@@ -127,7 +140,9 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
       try {
         command = await runner(writeNote);
       } catch (error) {
-        writeNote(error instanceof Error ? error.message : String(error));
+        const message = error instanceof Error ? error.message : String(error);
+        writeNote(message);
+        onProblemRef.current?.(message);
         onRunningRef.current(false);
         return;
       }
@@ -135,7 +150,9 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
       try {
         pty = await session.spawnShell(Math.max(term.cols, 40), Math.max(term.rows, 10));
       } catch (error) {
-        writeNote(error instanceof Error ? error.message : String(error));
+        const message = error instanceof Error ? error.message : String(error);
+        writeNote(message);
+        onProblemRef.current?.(message);
         onRunningRef.current(false);
         return;
       }
@@ -156,11 +173,12 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
         await new Promise((resolve) => setTimeout(resolve, 40));
       }
       if (cancelled || !pty) return;
-      const step = command.length > 160 ? 12 : 4;
-      const delay = command.length > 160 ? 8 : 16;
-      for (let i = 0; i < command.length; i += step) {
+      const typed = `${command}; __t=$?; [ "$__t" -eq 0 ] || printf '\\n[taboot] exited %s\\n' "$__t"`;
+      const step = typed.length > 160 ? 12 : 4;
+      const delay = typed.length > 160 ? 8 : 16;
+      for (let i = 0; i < typed.length; i += step) {
         if (cancelled) return;
-        await pty.write(command.slice(i, i + step));
+        await pty.write(typed.slice(i, i + step));
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
       lengthAtEnter = buffer.length;
@@ -168,7 +186,9 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
       await pty.write("\r");
       onCommandRef.current?.();
     })().catch((error: unknown) => {
-      writeNote(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      writeNote(message);
+      onProblemRef.current?.(message);
       onRunningRef.current(false);
     });
 
@@ -180,18 +200,25 @@ export default function TaskTerminal({ session, runId, stopId, active, runnerRef
     };
   }, [runId, runnerRef, session]);
 
+  const seenStop = useRef(0);
   useEffect(() => {
-    if (!stopId) return;
+    if (!stopId || stopId === seenStop.current) return;
+    const previous = seenStop.current;
+    seenStop.current = stopId;
     const pty = ptyRef.current;
+    // Applying a template stops the previous task before this terminal
+    // exists. That stop id is already set on mount and is not a Ctrl+C
+    // for the command we are about to type.
+    if (previous === 0 && !pty) return;
     const gen = generation.current;
-    let timer = 0;
-    if (!pty) onRunningRef.current(false);
-    else {
-      void pty.write("\x03").catch(() => undefined);
-      timer = window.setTimeout(() => {
-        if (generation.current === gen) onRunningRef.current(false);
-      }, 600);
+    if (!pty) {
+      onRunningRef.current(false);
+      return;
     }
+    void pty.write("\x03").catch(() => undefined);
+    const timer = window.setTimeout(() => {
+      if (generation.current === gen) onRunningRef.current(false);
+    }, 600);
     return () => window.clearTimeout(timer);
   }, [stopId]);
 

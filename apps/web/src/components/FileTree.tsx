@@ -9,7 +9,7 @@ interface Props {
   onRename: (path: string) => void;
   onDelete: (path: string) => void;
   onMove: (path: string, next: string) => void;
-  onDropExternal: (items: DataTransferItemList | FileList) => void;
+  onDropExternal: (transfer: DataTransfer) => void;
   onCopyPath: (path: string) => void;
 }
 
@@ -190,7 +190,8 @@ export default function FileTree({ files, active, onSelect, onNew, onNewFolder, 
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
-        if (event.dataTransfer.files.length > 0) onDropExternal(event.dataTransfer.files);
+        event.stopPropagation();
+        if (event.dataTransfer.files.length > 0 || event.dataTransfer.items.length > 0) onDropExternal(event.dataTransfer);
       }}
       onClick={() => setMenu(null)}
     >
