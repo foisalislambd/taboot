@@ -45,6 +45,14 @@ export default function EditorPane({ path, content, filesVersion, paths, onChang
       padding: { top: 10 },
     });
     editorRef.current = editor;
+    const hook = window as Window & {
+      __tabootGetEditor?: () => string;
+      __tabootSetEditor?: (value: string) => void;
+    };
+    hook.__tabootGetEditor = () => editor.getModel()?.getValue() ?? "";
+    hook.__tabootSetEditor = (value: string) => {
+      editor.getModel()?.setValue(value);
+    };
     const sub = editor.onDidChangeModelContent(() => {
       if (suppressRef.current || !pathRef.current) return;
       onChangeRef.current(pathRef.current, editor.getValue());

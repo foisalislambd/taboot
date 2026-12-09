@@ -1,8 +1,10 @@
 import { parseGithubUrl } from "@taboot/kernel";
 
-const MAX_FILES = 200;
-const MAX_FILE_BYTES = 200_000;
-const MAX_TOTAL_BYTES = 1_500_000;
+import { MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FILES, MAX_IMPORT_TOTAL_BYTES } from "./limits";
+
+const MAX_FILES = MAX_IMPORT_FILES;
+const MAX_FILE_BYTES = MAX_IMPORT_FILE_BYTES;
+const MAX_TOTAL_BYTES = MAX_IMPORT_TOTAL_BYTES;
 const SKIP = /(^|\/)(node_modules|\.git|dist|\.next|coverage|vendor)(\/|$)/;
 
 export interface GithubImportResult {
@@ -83,12 +85,16 @@ export async function importGithub(input: string, token: string, onStatus: (line
   const tree = (await treeResponse.json()) as { tree?: TreeItem[]; truncated?: boolean };
   if (tree.truncated) throw new Error("That repository tree is too large for one GitHub response. Import a subdirectory instead.");
   const prefix = spec.dir ? spec.dir.replace(/\/$/, "") + "/" : "";
+  const truncated: string[] = [];
   const blobs = (tree.tree ?? []).filter((item) => {
     if (item.type !== "blob" || !item.path || !item.sha) return false;
     if (prefix && !item.path.startsWith(prefix)) return false;
     const rel = prefix ? item.path.slice(prefix.length) : item.path;
     if (!rel || SKIP.test(rel)) return false;
-    if ((item.size ?? 0) > MAX_FILE_BYTES) return false;
+    if ((item.size ?? 0) > MAX_FILE_BYTES) {
+      truncated.push(rel);
+      return false;
+    }
     return true;
   });
   if (blobs.length > MAX_FILES) {
@@ -96,7 +102,6 @@ export async function importGithub(input: string, token: string, onStatus: (line
   }
   if (blobs.length === 0) throw new Error("No files matched that URL.");
   const files: Record<string, string> = {};
-  const truncated: string[] = [];
   let total = 0;
   let index = 0;
   const queue = [...blobs];

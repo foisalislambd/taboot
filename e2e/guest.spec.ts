@@ -265,9 +265,23 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   }
 
   await runStarter(/official Vite vanilla/);
+  const taskTerm = page.locator(".terminal-task .xterm-accessibility-tree");
+  await expect(taskTerm).toContainText("node node_modules/vite/bin/vite.js", { timeout: 180_000 });
+  await expect(taskTerm).toContainText(/VITE v\d/);
+  await expect(page.locator(".status-task")).toContainText(/Running: Vite/);
+  await expect(page.locator(".port-toast")).toContainText("Port 8000");
   const counter = preview.getByRole("button", { name: /Count is/ });
   await expect(counter).toContainText("Count is 0", { timeout: 180_000 });
   await shot(page, "12-vite.png");
+  await shot(page, "12-terminal-desktop.png");
+  await page.setViewportSize({ width: 412, height: 915 });
+  await page.getByRole("tablist", { name: "Workbench panes" }).getByRole("tab", { name: "Terminal" }).click();
+  await shot(page, "12-terminal-phone.png");
+  await page.setViewportSize({ width: 810, height: 1080 });
+  await shot(page, "12-terminal-ipad.png");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
   await counter.click();
   await expect(counter).toContainText("Count is 1");
   await page.locator(".editor-host").click();
@@ -277,11 +291,21 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   await shot(page, "12-vite-edited.png");
 
   await runStarter(/official Vite React/);
-  await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
+  await expect(page.locator('iframe[title="Project preview"]')).toHaveAttribute("src", /__guest__\/8000/, { timeout: 180_000 });
+  await expect(preview.getByRole("button", { name: /count is 0/i })).toBeVisible({ timeout: 180_000 });
   await shot(page, "12b-vite-react.png");
-  await preview.getByRole("button", { name: /Count is 0/ }).click();
-  await expect(preview.getByRole("button", { name: /Count is 1/ })).toBeVisible();
+  await preview.getByRole("button", { name: /count is 0/i }).click();
+  await expect(preview.getByRole("button", { name: /count is 1/i })).toBeVisible();
   await shot(page, "12b-vite-react-clicked.png");
+  await page.evaluate(() => {
+    const hook = window as Window & { __tabootGetEditor?: () => string; __tabootSetEditor?: (value: string) => void };
+    const current = hook.__tabootGetEditor?.() ?? "";
+    if (!current.includes(">Get started<")) throw new Error(`editor is not the React starter: ${current.slice(0, 120)}`);
+    hook.__tabootSetEditor?.(current.replace(">Get started<", ">Get started live<"));
+  });
+  await expect(preview.getByRole("heading", { name: "Get started live" })).toBeVisible({ timeout: 30_000 });
+  await expect(preview.getByRole("button", { name: /count is 1/i })).toBeVisible();
+  await shot(page, "12b-vite-react-hmr.png");
 
   await runStarter(/official Vite Vue/);
   await expect(preview.getByRole("button", { name: /Count is 0/ })).toBeVisible({ timeout: 180_000 });
@@ -298,15 +322,49 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   await runStarter(/express-generator/);
   await expect(preview.locator("body")).toContainText("Welcome to Express", { timeout: 180_000 });
   await shot(page, "12e-express.png");
-  await preview.getByRole("button", { name: "Ask the API" }).click();
+  await page.getByRole("button", { name: "Dismiss" }).click().catch(() => undefined);
+  await preview.locator("#ask").evaluate((node) => (node as HTMLButtonElement).click());
   await expect(preview.getByRole("button", { name: "express-ok" })).toBeVisible();
 
   await runStarter(/create-next-app/);
-  await expect(preview.getByText("Get started by editing")).toBeVisible({ timeout: 360_000 });
-  await shot(page, "13-next.png");
+  await expect(async () => {
+    const text = await preview.locator("body").innerText().catch(() => "");
+    if (text.includes("Get started by editing")) return;
+    const term = await page.locator(".terminal-task .xterm-accessibility-tree").innerText().catch(() => "");
+    const note = await page.locator(".preview .pane-note").innerText().catch(() => "");
+    throw new Error(`next preview is not the starter yet\nnote: ${note}\npreview: ${text.slice(0, 500)}\nterminal:\n${term.slice(-1800)}`);
+  }).toPass({ timeout: 360_000 });
   await expect(preview.getByRole("img", { name: "Next.js logo" })).toBeVisible();
-  await preview.getByRole("button", { name: "Count is 0" }).click();
-  await expect(preview.getByRole("button", { name: /Count is 1|next-ok/ })).toBeVisible({ timeout: 20_000 });
+  await shot(page, "13-next.png");
+  await page.getByRole("button", { name: "Dismiss" }).click().catch(() => undefined);
+  const stay = preview.locator("#stay");
+  await expect(async () => {
+    const label = (await stay.textContent()) ?? "";
+    if (label.includes("Stay 1")) return;
+    await stay.evaluate((node) => (node as HTMLButtonElement).click());
+    await expect(stay).toHaveText("Stay 1", { timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  // CI compiles /about (the prefetch) and still leaves the iframe on `/`.
+  // A refresh of the home document lands while that response is in flight
+  // and drops the navigation. Click again once the server has answered
+  // /about, which applies the route that is already built.
+  let clicks = 0;
+  await expect(async () => {
+    const heading = await preview.getByRole("heading", { name: "About this starter" }).count();
+    if (heading > 0) return;
+    const url = await preview.locator("body").evaluate(() => location.href).catch(() => "");
+    const term = await page.locator(".terminal-task .xterm-accessibility-tree").innerText().catch(() => "");
+    console.log(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-700)}`);
+    if (!url.includes("/about") && clicks < 6) {
+      clicks += 1;
+      await preview.getByRole("link", { name: "About this starter" }).evaluate((node) => (node as HTMLAnchorElement).click());
+    }
+    throw new Error(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-700)}`);
+  }).toPass({ timeout: 120_000, intervals: [20_000, 10_000, 10_000, 10_000] });
+  await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
+  await shot(page, "13-next-nav.png");
+  await preview.getByRole("button", { name: "Ask the API" }).evaluate((node) => (node as HTMLButtonElement).click());
+  await expect(preview.getByRole("button", { name: "next-ok" })).toBeVisible({ timeout: 60_000 });
   await shot(page, "13-next-api.png");
 
   await page.getByRole("button", { name: "Templates", exact: true }).click();

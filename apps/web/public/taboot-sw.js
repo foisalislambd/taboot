@@ -1,12 +1,11 @@
 /* Taboot service worker.
  *
  * One worker, two jobs:
- * - Preview proxy. An iframe at /__guest__/<port>/ is not a real server.
- *   This worker asks the page (BroadcastChannel) to fetch that path
- *   through the guest, and serves the bytes back. Subresources requested
- *   by that iframe are proxied too, so a Vite or Next dev server can load
- *   its scripts. Scope is the whole app, because a worker registered only
- *   under /__guest__/ does not see the iframe's requests.
+ * - Preview proxy. The iframe navigates to /__guest__/<port>/ on this
+ *   origin (under the app base, so a project site at /taboot/ stays in
+ *   scope). Every request — document, script, fetch, RSC — is fetched
+ *   from the guest through the page. The document is a real page, so
+ *   Next can hydrate and Vite can talk to its own URLs.
  * - Optional cross-origin isolation (registered as taboot-sw.js?coi=1).
  *   GitHub Pages cannot set COOP/COEP. The worker re-serves document
  *   navigations with those headers, then the page reloads once.
@@ -18,14 +17,6 @@
 
 const channel = new BroadcastChannel("taboot-guest-preview");
 const coi = new URL(self.location.href).searchParams.has("coi");
-/** Port of the preview iframe (srcdoc). One preview is open at a time. */
-let previewPort = null;
-
-self.addEventListener("message", (event) => {
-  const data = event.data;
-  if (!data || data.type !== "taboot-preview-port") return;
-  if (Number.isInteger(data.port) && data.port >= 1 && data.port <= 65535) previewPort = data.port;
-});
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -36,80 +27,153 @@ self.addEventListener("activate", (event) => {
 });
 
 function guestTarget(url) {
-  const prefix = "/__guest__/";
-  const index = url.pathname.indexOf(prefix);
+  const stripAt = url.pathname.indexOf("/__guest_strip__/");
+  const fullAt = url.pathname.indexOf("/__guest__/");
+  const strip = stripAt >= 0 && (fullAt < 0 || stripAt < fullAt);
+  const index = strip ? stripAt : fullAt;
   if (index < 0) return null;
-  const rest = url.pathname.slice(index + prefix.length);
+  const marker = strip ? "/__guest_strip__/" : "/__guest__/";
+  const rest = url.pathname.slice(index + marker.length);
   const slash = rest.indexOf("/");
   const portText = slash < 0 ? rest : rest.slice(0, slash);
   const port = Number(portText);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const path = (slash < 0 ? "/" : rest.slice(slash)) + url.search;
-  return { port, path };
+  const prefix = url.pathname.slice(0, index + marker.length + portText.length);
+  const stripped = (slash < 0 ? "/" : rest.slice(slash)) + url.search;
+  const full = url.pathname + url.search;
+  return { port, prefix, path: strip ? stripped : full, strip };
 }
 
-function rewritePreviewBody(text, contentType, port) {
-  const type = (contentType || "").toLowerCase();
-  const code = type.includes("javascript") || type.includes("ecmascript") || type.includes("css") || type.includes("json");
-  if (!code) return text;
-  const prefix = `/__guest__/${port}`;
-  // Srcdoc documents report the parent URL, so a fetch to /api or /_next
-  // would hit this app instead of the guest. Prefix every quoted root path.
-  return text
-    .replace(/(["'`])\/(?![/"'`])/g, `$1${prefix}/`)
-    .replace(/url\(\s*(["']?)\//g, `url($1${prefix}/`);
+function shimTag() {
+  const src = new URL("taboot-hmr-shim.js", self.registration.scope).pathname;
+  return `<script src="${src}"></script>`;
 }
 
-function guestResponse(port, path) {
+function prepareHtml(text, prefix, strip) {
+  let html = text;
+  if (strip) {
+    // Express and the Node sample use root-absolute links. Inject the
+    // socket shim afterwards so its own root URL is not rewritten.
+    html = html.replace(/(src|href)=(["'])\/(?!\/)/g, `$1=$2${prefix}/`);
+  }
+  const tag = shimTag();
+  if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (head) => head + tag);
+  else html = tag + html;
+  return html;
+}
+
+const DROP_REQUEST_HEADERS = new Set([
+  "host",
+  "connection",
+  "content-length",
+  "accept-encoding",
+  "transfer-encoding",
+  "keep-alive",
+  "upgrade",
+]);
+
+const DROP_RESPONSE_HEADERS = new Set([
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "cross-origin-opener-policy",
+  "cross-origin-embedder-policy",
+  "cross-origin-resource-policy",
+]);
+
+function guestResponse(target, request) {
   const id = crypto.randomUUID();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      channel.removeEventListener("message", onMessage);
-      resolve(new Response("Guest preview timed out", { status: 504, headers: { "content-type": "text/plain" } }));
-    }, 90000);
-    const onMessage = (message) => {
-      const data = message.data;
-      if (!data || data.id !== id) return;
-      clearTimeout(timer);
-      channel.removeEventListener("message", onMessage);
-      if (data.error) {
-        resolve(new Response(String(data.error), { status: 502, headers: { "content-type": "text/plain" } }));
-        return;
+  return (async () => {
+    try {
+    const method = request.method || "GET";
+    let body = null;
+    if (method !== "GET" && method !== "HEAD") {
+      try {
+        body = await request.arrayBuffer();
+      } catch {
+        body = null;
       }
-      const headers = new Headers();
-      if (data.contentType) headers.set("content-type", data.contentType);
-      headers.set("cache-control", "no-store");
-      headers.set("cross-origin-resource-policy", "same-origin");
-      let body = data.body;
-      const type = data.contentType || "";
-      if (typeof body !== "string" && body && (type.includes("javascript") || type.includes("css") || type.includes("json"))) {
-        const text = new TextDecoder().decode(body);
-        body = new TextEncoder().encode(rewritePreviewBody(text, type, port));
+    }
+    const headers = [];
+    for (const [key, value] of request.headers) {
+      if (!DROP_REQUEST_HEADERS.has(key.toLowerCase())) headers.push([key, value]);
+    }
+    const result = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        channel.removeEventListener("message", onMessage);
+        resolve({ error: "Guest preview timed out" });
+      // Next's first compile under emulation takes a few minutes. Giving
+      // up at 90s returns 502 while the dev server is still working, and
+      // the iframe then never shows the page.
+      }, 360000);
+      const onMessage = (message) => {
+        const data = message.data;
+        if (!data || data.id !== id) return;
+        clearTimeout(timer);
+        channel.removeEventListener("message", onMessage);
+        resolve(data);
+      };
+      channel.addEventListener("message", onMessage);
+      channel.postMessage({ type: "taboot-guest-fetch", id, port: target.port, path: target.path, method, headers, body });
+    });
+    if (result.error) {
+      return new Response(String(result.error), {
+        status: 502,
+        headers: { "content-type": "text/plain", "cross-origin-resource-policy": "cross-origin" },
+      });
+    }
+    const outHeaders = new Headers();
+    for (const pair of result.headers || []) {
+      const key = String(pair[0] || "");
+      if (!key || DROP_RESPONSE_HEADERS.has(key.toLowerCase())) continue;
+      try {
+        outHeaders.append(key, String(pair[1] ?? ""));
+      } catch {
+        /* a guest header the browser forbids */
       }
-      resolve(new Response(body, { status: data.status || 200, headers }));
-    };
-    channel.addEventListener("message", onMessage);
-    channel.postMessage({ type: "taboot-guest-fetch", id, port, path });
-  });
+    }
+    if (!outHeaders.has("content-type") && result.contentType) outHeaders.set("content-type", result.contentType);
+    outHeaders.set("cache-control", "no-store");
+    // The parent is cross-origin isolated. Chrome will not frame this
+    // document unless it opts into COEP itself, and it will not load the
+    // response in a sandboxed iframe without CORP. COOP must stay off or
+    // the frame is refused.
+    outHeaders.set("cross-origin-resource-policy", "cross-origin");
+    const type = (outHeaders.get("content-type") || "").toLowerCase();
+    if (type.includes("text/html")) outHeaders.set("cross-origin-embedder-policy", "require-corp");
+    let bytes = result.body ? new Uint8Array(result.body) : new Uint8Array();
+    if (type.includes("text/html") && bytes.byteLength > 0) {
+      const text = new TextDecoder().decode(bytes);
+      bytes = new TextEncoder().encode(prepareHtml(text, target.prefix, target.strip));
+    }
+    const status = result.status || 200;
+    if (status === 301 || status === 302 || status === 303 || status === 307 || status === 308) {
+      const location = outHeaders.get("location");
+      if (location) outHeaders.set("location", publicLocation(location, target.prefix));
+    }
+    return new Response(bytes, { status, headers: outHeaders });
+    } catch (error) {
+      return new Response(error instanceof Error ? error.stack || error.message : String(error), {
+        status: 500,
+        headers: { "content-type": "text/plain", "cache-control": "no-store", "cross-origin-resource-policy": "cross-origin" },
+      });
+    }
+  })();
 }
 
-async function previewOwner(event) {
-  const ids = [event.clientId, event.resultingClientId].filter(Boolean);
-  for (const id of ids) {
-    const client = await self.clients.get(id);
-    if (!client) continue;
-    const target = guestTarget(new URL(client.url));
-    if (target) return target;
+function publicLocation(location, prefix) {
+  try {
+    const url = new URL(location, self.location.origin);
+    const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.origin === self.location.origin;
+    if (!local) return location;
+    const path = url.pathname + url.search;
+    if (path.includes("/__guest__/")) return path;
+    return prefix + (path.startsWith("/") ? path : `/${path}`);
+  } catch {
+    return location;
   }
-  if (event.request.referrer) {
-    try {
-      const target = guestTarget(new URL(event.request.referrer));
-      if (target) return target;
-    } catch {
-      /* ignore a bad referrer */
-    }
-  }
-  return null;
 }
 
 function coiResponse(request) {
@@ -138,12 +202,6 @@ function coiResponse(request) {
     });
 }
 
-async function isSrcdocClient(event) {
-  if (!event.clientId) return false;
-  const client = await self.clients.get(event.clientId);
-  return Boolean(client && client.url.startsWith("about:srcdoc"));
-}
-
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.cache === "only-if-cached" && request.mode !== "same-origin") return;
@@ -156,21 +214,11 @@ self.addEventListener("fetch", (event) => {
   // or the worker deadlocks the load (including a reload of this app).
   const direct = guestTarget(url);
   if (direct) {
-    event.respondWith(guestResponse(direct.port, direct.path));
+    event.respondWith(guestResponse(direct, request));
     return;
   }
-  if (request.mode === "navigate") {
-    if (coi) event.respondWith(coiResponse(request));
-    return;
-  }
-  event.respondWith(
-    (async () => {
-      const owner = await previewOwner(event);
-      if (owner) return guestResponse(owner.port, url.pathname + url.search);
-      if (previewPort != null && (await isSrcdocClient(event))) {
-        return guestResponse(previewPort, url.pathname + url.search);
-      }
-      return fetch(request);
-    })(),
-  );
+  // Only document navigations get isolation headers. Rewriting the
+  // distro image's Range/206 (or any other subresource) drops the body
+  // on Chrome. Guest preview URLs were handled above.
+  if (request.mode === "navigate" && coi) event.respondWith(coiResponse(request));
 });

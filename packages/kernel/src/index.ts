@@ -9,7 +9,7 @@ export {
   type AgentToolSet,
   type JsonSchema,
 } from "./agent.js";
-export { ProjectFiles, coerceProjectTree, normalizeProjectPath } from "./files.js";
+export { ProjectFiles, coerceProjectTree, isGeneratedProjectPath, normalizeProjectPath } from "./files.js";
 export {
   detectLanguage,
   fileExtension,
@@ -41,11 +41,24 @@ export {
   type ExecResult,
   type Pty,
   type Subprocess,
+  type GuestSocket,
   type NetworkConfig,
   type StreamingRun,
 } from "./session.js";
 export { detectProject, parseGithubUrl, type DetectedProject, type ProjectKind } from "./detect.js";
+export {
+  OFFLINE_PACKS,
+  assessDependencies,
+  ensureDevBase,
+  injectNextBase,
+  injectViteBase,
+  packForKind,
+  type DependencyAssessment,
+  type PackName,
+} from "./offlinePacks.js";
 export { inlineStaticSite, type StaticSite } from "./staticPreview.js";
+export { archiveToMemoryFs, parseTar, type TarEntry } from "./tar.js";
+export { createFrameParser, encodeClientFrame, splitHttpHead, type ParsedFrame } from "./wsFrame.js";
 export { checkBrowserSupport, supportHints, type SupportReport } from "./support.js";
 export {
   TEMPLATES,

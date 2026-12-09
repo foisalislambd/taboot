@@ -2,13 +2,15 @@ import { createKernel, decodeSnapshot, encodeSnapshot } from "unkernel";
 import type {
   BootProgress,
   ExecResult,
+  FsSource,
+  GuestSocket,
   KernelHandle,
   KernelSnapshot,
   NetSpec,
   Pty,
   Subprocess,
 } from "unkernel";
-export type { ExecResult, Pty, Subprocess } from "unkernel";
+export type { ExecResult, GuestSocket, Pty, Subprocess } from "unkernel";
 import { ProjectFiles, normalizeProjectPath } from "./files.js";
 import { planForShebang, runPlanFor, type RunPlan } from "./language.js";
 import { buildWispBackend, DEFAULT_ALLOWLIST } from "./network.js";
@@ -39,6 +41,13 @@ export interface BootOptions {
   distro: string;
   /** Guest RAM in MiB. Default: the SDK's per-device automatic size. */
   memoryMiB?: number;
+  /**
+   * Guest CPUs. Next and Vite compile on one core unless this is above 1,
+   * and a one-core compile of the Next starter does not finish inside the
+   * preview wait on a two-core CI runner. Default: the kernel's one CPU.
+   * Snapshots resume only on the same count.
+   */
+  cpus?: number;
   /** Run the kernel in a Web Worker (default true). */
   worker?: boolean;
   /**
@@ -109,6 +118,7 @@ export class TabootSession {
     const base = {
       distro: options.distro,
       memoryMiB: options.memoryMiB,
+      cpus: options.cpus,
       mounts: { [WORK_DIR]: files.fs },
       onProgress: options.onProgress,
       log: options.log,
@@ -307,6 +317,28 @@ export class TabootSession {
    */
   async fetchGuest(port: number, path = "/", init?: RequestInit): Promise<Response> {
     return this.vm.fetch(guestFetchUrl(port, path), init);
+  }
+
+  /**
+   * TCP connection to a server on the guest's loopback. The preview uses
+   * this to carry a WebSocket handshake the browser cannot open itself.
+   */
+  connectGuest(port: number): Promise<GuestSocket> {
+    return this.vm.connect(port, { timeout: 15_000 });
+  }
+
+  /**
+   * Mount a host file tree at a `/tmp/taboot-*` path. Used for runtime
+   * packs that were extracted in the browser instead of by guest tar.
+   */
+  async mountTree(guestPath: string, fs: FsSource): Promise<void> {
+    if (!/^\/tmp\/[a-z0-9][a-z0-9/_-]*$/.test(guestPath)) {
+      throw new Error(`Refusing mount path ${guestPath}`);
+    }
+    const existing = this.vm.mounts.get(guestPath);
+    if (existing?.mounted) await existing.unmount({ timeout: 60_000 });
+    await this.execShell(`mkdir -p ${guestPath}`);
+    await this.vm.mount(guestPath, fs, { timeout: 120_000, requestTimeout: 180_000 });
   }
 
   /**

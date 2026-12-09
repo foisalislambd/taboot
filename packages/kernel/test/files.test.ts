@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProjectFiles, coerceProjectTree } from "../src/files.js";
+import { ProjectFiles, coerceProjectTree, isGeneratedProjectPath } from "../src/files.js";
 
 describe("ProjectFiles", () => {
   it("writes, reads and lists files", () => {
@@ -48,6 +48,18 @@ describe("ProjectFiles", () => {
     files.fs.writeFile("/.taboot/python3", new Uint8Array([1, 2, 3]));
     expect(files.listFiles()).toEqual(["main.py"]);
     expect(files.toTree()).toEqual({ "main.py": "print(1)\n" });
+  });
+
+  it("hides dev-server output from the project listing", () => {
+    const files = new ProjectFiles({ "app/page.tsx": "export default function Page() { return null }\n" });
+    files.fs.mkdirp("/.next/cache");
+    files.fs.writeFile("/.next/cache/webpack.js", "compiled");
+    files.fs.writeFile("/next-env.d.ts", "/// <reference types=\"next\" />\n");
+    files.fs.writeFile("/vite.config.ts.timestamp-1.js", "export {}\n");
+    expect(files.listFiles()).toEqual(["app/page.tsx"]);
+    expect(isGeneratedProjectPath("/.next/cache/webpack.js")).toBe(true);
+    expect(isGeneratedProjectPath("/next-env.d.ts")).toBe(true);
+    expect(isGeneratedProjectPath("app/page.tsx")).toBe(false);
   });
 
   it("rejects paths that escape the project", () => {

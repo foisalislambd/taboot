@@ -6,9 +6,11 @@ import type { Pty, TabootSession } from "@taboot/kernel";
 
 interface Props {
   session: TabootSession;
+  /** Fit and focus when this tab is the one on screen. */
+  active?: boolean;
 }
 
-export default function TerminalPane({ session }: Props) {
+export default function TerminalPane({ session, active = true }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -84,6 +86,15 @@ export default function TerminalPane({ session }: Props) {
       term.dispose();
     };
   }, [session]);
+
+  useEffect(() => {
+    if (!active) return;
+    const host = hostRef.current;
+    if (!host || host.clientWidth === 0) return;
+    // FitAddon lives inside the spawn effect. A resize event is enough
+    // for it to measure once the tab is visible again.
+    window.dispatchEvent(new Event("resize"));
+  }, [active]);
 
   return <div className="terminal-host" ref={hostRef} />;
 }

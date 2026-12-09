@@ -9,6 +9,25 @@ import type { MemoryFsChange } from "unkernel";
  */
 const BINARY_PREFIX = "@@b64:";
 
+/** Directories the guest creates for itself. They are not project source. */
+const GENERATED_DIRS = new Set([".taboot", "node_modules", ".next", ".turbo"]);
+
+/**
+ * True for files a dev server writes while it compiles (Next's `.next`
+ * cache and `next-env.d.ts`, Vite's timestamp sidecars, `node_modules`).
+ * Those writes are not edits. Treating them as edits reloads the preview
+ * and drops client state that a navigation had just kept.
+ */
+export function isGeneratedProjectPath(path: string): boolean {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  const parts = normalized.split("/").filter((part) => part.length > 0);
+  if (parts.some((part) => GENERATED_DIRS.has(part))) return true;
+  const base = parts[parts.length - 1] ?? "";
+  if (base === "next-env.d.ts" || base.endsWith(".tsbuildinfo")) return true;
+  if (base.includes(".timestamp-")) return true;
+  return false;
+}
+
 export class ProjectFiles {
   readonly fs: MemoryFs;
   /** Paths stored as bytes (images). Persisted with an @@b64: prefix. */
@@ -94,10 +113,11 @@ export class ProjectFiles {
       for (const entry of this.fs.readdir(dir)) {
         const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
         if (entry.type === "dir") {
-          // Staged runtimes and installed packages are not project files.
-          // Listing them would write node_modules into localStorage.
-          if (entry.name !== ".taboot" && entry.name !== "node_modules") walk(child);
-        } else if (entry.type === "file") out.push(child.slice(1));
+          // Staged runtimes, installed packages, and dev-server output are
+          // not project files. Listing them would write that tree into
+          // localStorage and reload the preview on every compile.
+          if (!GENERATED_DIRS.has(entry.name)) walk(child);
+        } else if (entry.type === "file" && !isGeneratedProjectPath(child)) out.push(child.slice(1));
       }
     };
     walk("/");

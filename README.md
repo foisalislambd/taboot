@@ -132,9 +132,9 @@ build; they are not committed). The guest still has no network.
 | TypeScript | The same sieve, typed | Node `--experimental-strip-types`. |
 | Node.js | HTTP page | Node's `node:http`, preview shows `node-ok`. |
 | Express | Official express-generator app | Node plus a prebuilt Express 4 pack. The preview is the Express welcome page, and **Ask the API** returns `express-ok`. |
-| Vite | Official Vite vanilla starter | Prebuilt Vite 8 pack (rolldown musl build). The counter runs in the preview. Saving a file reloads the page. |
-| Vite React / Vue / Svelte | Official `create-vite` starters | Same Vite pack (React, Vue, and Svelte). Each counter increments. |
-| Next.js | Official `create-next-app` (App Router, TypeScript, Tailwind) | Prebuilt Next pack including `@next/swc-linux-arm64-musl` and Tailwind. **Ask the API** calls `/api/hello`. |
+| Vite | Official Vite vanilla starter | Prebuilt Vite 8 pack (rolldown musl build). The counter runs in the preview. Edits hot-update. |
+| Vite React / Vue / Svelte | Official `create-vite` starters | Same Vite pack (React, Vue, and Svelte). Each counter increments, and React state survives an edit. |
+| Next.js | Official `create-next-app` (App Router, TypeScript, Tailwind) | Prebuilt Next pack including `@next/swc-linux-arm64-musl` and Tailwind. The Next client hydrates, client navigation keeps state, and `/api/hello` returns `next-ok`. |
 | Lua | Sieve | Lua 5.4 (~300 KB). |
 | Shell | Sum of squares, then primes | BusyBox ash, already in the image. |
 | Awk | Word counts | BusyBox awk. |
@@ -146,21 +146,37 @@ include, so the page also fetches Alpine's `libgcc_s.so.1` and points
 `LD_LIBRARY_PATH` at it. The framework templates are the official
 starter projects (`create-vite@latest`, `create-next-app` with the App
 Router, TypeScript, and Tailwind, and `express-generator` with EJS),
-with `node_modules` supplied by the prebuilt packs. Websocket HMR
-cannot reach the guest, so Vite runs with `hmr: false` and the preview
-reloads after you edit a file. `next/font/google` is omitted because
-the guest has no network; image optimization is off so the logo does
-not need `sharp`.
+with `node_modules` supplied by the prebuilt packs. The preview iframe
+is a real page at `/__guest__/8000/` (under the site base, so
+`/taboot/__guest__/8000/` on GitHub Pages). A service worker proxies
+every request on that path to the guest. Vite and Next are started
+with that path as `base` / `basePath`, so their client, navigation,
+and API routes stay inside the worker's scope. The browser cannot open
+a WebSocket into the guest; the preview document uses a small socket
+shim and the page carries the HMR protocol over the guest's TCP port.
+If no hot update arrives, the preview reloads. **Run** opens the
+terminal, types the real command (`node …/vite.js`, `next dev`, `go run`,
+and the rest), and streams the guest's output. The status bar shows the
+running task. **Stop** sends Ctrl+C. A second terminal tab is a free
+shell. When the port accepts a connection, a toast offers **Open in
+preview**. On a phone or tablet the activity bar collapses, and Editor,
+Preview, and Terminal are tabs. `next/font/google` is
+omitted because the guest has no network; image optimization is off so
+the logo does not need `sharp`.
 
 **Import.** The title bar imports a public GitHub repo (or
 `owner/repo`, or a `/tree/branch/folder` URL) through `api.github.com`,
 which allows browser CORS. A token for a private repo stays in that
-form's memory and is sent only to `api.github.com`. Limits: 200 files,
-200 KB per file, about 1.5 MB total. `node_modules`, `.git`, `dist`,
+form's memory and is sent only to `api.github.com`. Limits: 400 files,
+512 KB per file, about 4 MB total. `node_modules`, `.git`, `dist`,
 and `.next` are skipped. The same limits apply to dropped files, a
-folder, or a zip. **Export** downloads the project as a zip. The
-runtime is guessed from `package.json` and the file names, then Run
-uses that template's prebuilt pack.
+folder, or a zip (zip archives up to 12 MB). **Export** downloads the
+project as a zip. The runtime is guessed from `package.json` and the
+file names. Run links the matching prebuilt pack and does not run
+`npm install` — the guest has no network. Dependencies that are
+already in that pack are reported as resolved; anything else is named
+in the notice, because the preview cannot fetch it. A copied Vite or
+Next config is pointed at the preview path when that edit is obvious.
 
 Markers you can look for: `python-ok`, `js-ok`, `ts-ok`, `node-ok`,
 `express-ok`, `next-ok`, `lua-ok`, `shell-ok`, `awk-ok`, `go-ok`. The

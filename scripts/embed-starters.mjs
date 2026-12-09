@@ -17,7 +17,8 @@ const ROOTS = {
 
 const SKIP = new Set(["node_modules", ".git"]);
 
-const SERVER = `server: { host: "127.0.0.1", port: 8000, strictPort: true, hmr: false, watch: { usePolling: true, interval: 400 } }`;
+const SERVER = `base: process.env.TABOOT_BASE || "/",
+  server: { host: "127.0.0.1", port: 8000, strictPort: true, watch: { usePolling: true, interval: 400 } }`;
 
 function walk(dir, prefix = "") {
   const out = [];
@@ -67,40 +68,72 @@ for (const [id, root] of Object.entries(ROOTS)) {
   files[id] = bag;
 }
 
-const hello = `"use client";
-
-import { useState } from "react";
-
-/** A small addition on the official starter: the button calls a real route. */
-export default function GuestHello() {
-  const [message, setMessage] = useState("The API route has not been called yet.");
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        void fetch("/api/hello")
-          .then((response) => response.json())
-          .then((body: { message?: string }) => setMessage(body.message ?? "no message"))
-          .catch(() => setMessage("The API route did not answer."));
-      }}
-      style={{ marginTop: 16, padding: "8px 14px", borderRadius: 999, border: "1px solid #ccc", background: "transparent", color: "inherit", cursor: "pointer" }}
-    >
-      {message === "The API route has not been called yet." ? "Ask the API" : message}
-    </button>
-  );
-}
-`;
-
 files.next["app/api/hello/route.ts"] = `export function GET() {
   return Response.json({ ok: true, message: "next-ok" });
 }
 `;
-// An inline script, not a client component: the preview document is srcdoc,
-// and this matches the Express button that already works there.
-const ask = `<button id="ask" type="button">Count is 0</button>
-      <Script id="guest-counter">{\`document.getElementById("ask").onclick=function(){var n=Number(this.getAttribute("data-n")||0)+1;this.setAttribute("data-n",String(n));this.textContent="Count is "+n}\`}</Script>`;
+files.next["app/guest-bar.tsx"] = `"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+/** Real client component: hydration, client navigation, and the API route. */
+export default function GuestBar() {
+  const router = useRouter();
+  const [stay, setStay] = useState(0);
+  const [api, setApi] = useState("Ask the API");
+  // Compile /about as soon as the client is alive. The click then applies
+  // a route that is already built, instead of starting that compile while
+  // Fast Refresh is still settling the first page.
+  useEffect(() => {
+    router.prefetch("/about");
+  }, [router]);
+  return (
+    <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 16px", fontFamily: "system-ui" }}>
+      <button id="stay" type="button" onClick={() => setStay((n) => n + 1)}>
+        Stay {stay}
+      </button>
+      <Link
+        href="/about"
+        prefetch={false}
+        onClick={(event) => {
+          event.preventDefault();
+          router.push("/about");
+        }}
+      >
+        About this starter
+      </Link>
+      <button
+        id="ask"
+        type="button"
+        onClick={() => {
+          void fetch(\`\${base}/api/hello\`)
+            .then((response) => response.json())
+            .then((body: { message?: string }) => setApi(body.message ?? "no message"))
+            .catch(() => setApi("The API route did not answer."));
+        }}
+      >
+        {api}
+      </button>
+    </div>
+  );
+}
+`;
+files.next["app/about/page.tsx"] = `export default function About() {
+  return (
+    <main style={{ fontFamily: "system-ui", padding: 24 }}>
+      <h1>About this starter</h1>
+      <p>This page was opened by the Next.js client router.</p>
+    </main>
+  );
+}
+`;
 // next/font/google downloads fonts at compile time. The guest has no network.
 files.next["app/layout.tsx"] = `import type { Metadata } from "next";
+import GuestBar from "./guest-bar";
 import "./globals.css";
 
 /* Geist from next/font/google is omitted: the guest has no network. */
@@ -117,27 +150,30 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <GuestBar />
+        {children}
+      </body>
     </html>
   );
 }
 `;
-if (files.next["next.config.ts"]) {
-  files.next["next.config.ts"] = files.next["next.config.ts"].replace(
-    /const nextConfig: NextConfig = \{[\s\S]*?\};/,
-    "const nextConfig: NextConfig = { images: { unoptimized: true } };",
-  );
-}
+files.next["next.config.ts"] = `import type { NextConfig } from "next";
 
-files.next["app/page.tsx"] = files.next["app/page.tsx"]
-  .replace('import Image from "next/image";\n', 'import Image from "next/image";\nimport Script from "next/script";\n')
-  .replace("      <footer", `      ${ask}\n      <footer`);
+const basePath = process.env.TABOOT_BASE_PATH || "";
+const nextConfig: NextConfig = {
+  images: { unoptimized: true },
+  ...(basePath ? { basePath } : {}),
+};
+
+export default nextConfig;
+`;
 
 const expressIndex = files.express["views/index.ejs"];
 files.express["views/index.ejs"] = expressIndex.replace(
   "<p>Welcome to <%= title %></p>",
   `<p>Welcome to <%= title %></p>
-  <button id="ask" type="button" onclick="fetch('/api/hello').then(r=>r.json()).then(b=>{document.getElementById('ask').textContent=b.message})">Ask the API</button>`,
+  <button id="ask" type="button" onclick="fetch('api/hello').then(r=>r.json()).then(b=>{document.getElementById('ask').textContent=b.message})">Ask the API</button>`,
 );
 files.express["routes/index.js"] = files.express["routes/index.js"].replace(
   "router.get('/', function(req, res, next) {",

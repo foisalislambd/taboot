@@ -29,8 +29,13 @@ export default function BootScreen({ phase, progress, hints, error, onRetry }: P
           <>
             <div className="spinner" aria-hidden="true" />
             <p className="boot-status" role="status" aria-live="polite">
-              {phase === "checking" ? "Checking your browser…" : `Booting Linux… ${progress}`}
+              {phase === "checking" ? "Checking your browser…" : progress || "Booting Linux…"}
             </p>
+            {phase === "booting" && (
+              <div className="boot-bar" aria-hidden="true">
+                <span style={{ width: progress.includes("%") ? progress.replace(/.*\s(\d+)%$/, "$1%") : "35%" }} />
+              </div>
+            )}
             <p className="boot-note">
               The kernel and the Alpine image load once and are cached by your browser.
             </p>
