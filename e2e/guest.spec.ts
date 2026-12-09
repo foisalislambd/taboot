@@ -344,10 +344,22 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
     await stay.evaluate((node) => (node as HTMLButtonElement).click());
     await expect(stay).toHaveText("Stay 1", { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  await preview.getByRole("link", { name: "About this starter" }).evaluate((node) => (node as HTMLAnchorElement).click());
-  // /about is compiled on this click. One route compile is much smaller
-  // than the first page, and nothing else should be queued in front of it.
-  await expect(preview.getByRole("heading", { name: "About this starter" })).toBeVisible({ timeout: 120_000 });
+  // Fast Refresh can swallow the click that lands while the first compile
+  // is still settling. Click again only when /about was never requested.
+  let clicks = 0;
+  await expect(async () => {
+    const heading = await preview.getByRole("heading", { name: "About this starter" }).count();
+    if (heading > 0) return;
+    const url = await preview.locator("body").evaluate(() => location.href).catch(() => "");
+    const term = await page.locator(".terminal-task .xterm-accessibility-tree").innerText().catch(() => "");
+    console.log(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-900)}`);
+    const requested = url.includes("/about") || term.includes("/about");
+    if (!requested && clicks < 4) {
+      clicks += 1;
+      await preview.getByRole("link", { name: "About this starter" }).evaluate((node) => (node as HTMLAnchorElement).click());
+    }
+    throw new Error(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-900)}`);
+  }).toPass({ timeout: 120_000, intervals: [1_000, 5_000, 5_000, 10_000] });
   await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
   await shot(page, "13-next-nav.png");
   await preview.getByRole("button", { name: "Ask the API" }).evaluate((node) => (node as HTMLButtonElement).click());

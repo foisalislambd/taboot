@@ -75,20 +75,37 @@ files.next["app/api/hello/route.ts"] = `export function GET() {
 files.next["app/guest-bar.tsx"] = `"use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 /** Real client component: hydration, client navigation, and the API route. */
 export default function GuestBar() {
+  const router = useRouter();
   const [stay, setStay] = useState(0);
   const [api, setApi] = useState("Ask the API");
+  // Compile /about as soon as the client is alive. The click then applies
+  // a route that is already built, instead of starting that compile while
+  // Fast Refresh is still settling the first page.
+  useEffect(() => {
+    router.prefetch("/about");
+  }, [router]);
   return (
     <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 16px", fontFamily: "system-ui" }}>
       <button id="stay" type="button" onClick={() => setStay((n) => n + 1)}>
         Stay {stay}
       </button>
-      <Link href="/about" prefetch={false}>About this starter</Link>
+      <Link
+        href="/about"
+        prefetch={false}
+        onClick={(event) => {
+          event.preventDefault();
+          router.push("/about");
+        }}
+      >
+        About this starter
+      </Link>
       <button
         id="ask"
         type="button"
