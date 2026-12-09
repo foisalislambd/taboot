@@ -34,6 +34,12 @@
           self.dispatchEvent(open);
           if (self.onopen) self.onopen(open);
         } else if (data.type === "message") {
+          // Turbopack asks for a full reload when it writes its own files
+          // (next-env, the route types). That reload throws away client
+          // state after a real navigation. File edits still reload through
+          // the preview pane, which only does so when the project changed.
+          var payload = typeof data.data === "string" ? data.data : "";
+          if (payload.indexOf("serverComponentChanges") !== -1 || payload.indexOf('"reloadPage"') !== -1) return;
           var message = new MessageEvent("message", { data: data.data });
           self.dispatchEvent(message);
           if (self.onmessage) self.onmessage(message);
