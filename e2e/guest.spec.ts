@@ -222,9 +222,12 @@ test("each sample loads and the runnable ones print their marker", async ({ page
   await shot(page, "16-zip-import.png");
 });
 
-test("node, vite, next, and go run in the guest", async ({ page }) => {
+test("node, vite, and next run in the guest", async ({ page }) => {
   // Next's pack is ~300 MB uncompressed. BusyBox tar inside the guest
-  // takes a few minutes; the rest of the test is much faster.
+  // takes a few minutes, and the first page compile is a few minutes
+  // more. Go is a separate test: it also unpacks a toolchain and
+  // compiles, and doing that after Next used up this test's 12 minutes
+  // while `go run` was still quiet.
   test.setTimeout(720_000);
   await page.addInitScript(() => {
     localStorage.setItem(
@@ -365,10 +368,31 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
   await preview.getByRole("button", { name: "Ask the API" }).evaluate((node) => (node as HTMLButtonElement).click());
   await expect(preview.getByRole("button", { name: "next-ok" })).toBeVisible({ timeout: 60_000 });
   await shot(page, "13-next-api.png");
+});
 
-  await page.getByRole("button", { name: "Templates", exact: true }).click();
-  await page.getByRole("button", { name: /official arm64/ }).click();
-  await expect(page.locator(".output-body")).toContainText("go-ok", { timeout: 180_000 });
+test("go runs in the guest", async ({ page }) => {
+  // Boot, plus fetching and unpacking the ~70 MB toolchain, plus the
+  // first `go run` compiling the standard library. That compile prints
+  // nothing until the program itself runs.
+  test.setTimeout(480_000);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "taboot.settings.v1",
+      JSON.stringify({
+        memoryMiB: 2048,
+        distro: "alpine",
+        networkOn: false,
+        wispUrl: "",
+        persistentDisk: true,
+      }),
+    );
+  });
+
+  await page.goto("/");
+  const card = page.getByRole("dialog", { name: "Choose a template" }).getByRole("button", { name: /official arm64/ });
+  await expect(card).toBeEnabled({ timeout: 150_000 });
+  await card.click();
+  await expect(page.locator(".output-body")).toContainText("go-ok", { timeout: 240_000 });
   await expect(page.locator(".output-body")).toContainText("sum-of-squares 2870");
   await shot(page, "14-go.png");
 });
