@@ -20,6 +20,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -72,5 +73,36 @@ jobs:
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: apps/web/dist
+      # upload-pages-artifact can return before the artifact is listed.
+      # deploy-pages then fails immediately with "Found 0 artifact(s)"
+      # even though the upload just succeeded (run 48233033235, attempt 1).
+      # Wait until this run's API lists github-pages. A 401/403 will not
+      # clear by waiting, and deploy-pages does its own lookup, so that
+      # case continues instead of blocking a deploy the poll cannot see.
+      - name: Wait until the Pages artifact is listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            set +e
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name=="github-pages" and .expired==false)][0].id // empty' 2>api.err)
+            status=$?
+            set -e
+            if [ "$status" -ne 0 ]; then
+              echo "artifact list failed (attempt ${attempt}): $(tr '\n' ' ' < api.err)"
+              if grep -Eq 'HTTP 40[13]|Bad credentials|Resource not accessible' api.err; then
+                echo "The token cannot list artifacts. Continuing so deploy-pages can look them up."
+                exit 0
+              fi
+            elif [ -n "$id" ]; then
+              echo "github-pages artifact ${id} is visible"
+              exit 0
+            else
+              echo "artifact not listed yet (attempt ${attempt})"
+            fi
+            sleep 5
+          done
+          echo "The Pages artifact was uploaded but the API never listed it."
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

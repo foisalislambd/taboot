@@ -1,14 +1,36 @@
 import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor";
-// Inline the worker. GitHub Pages cannot send Cross-Origin-Resource-Policy,
-// and a service worker cannot attach it to a module worker (the request is
-// no-cors, so the response becomes opaque and COEP blocks it). A blob URL
-// is same-origin and does not need that header.
-import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker&inline";
 import { detectLanguage } from "@taboot/kernel";
 
+// editor.main starts a language service by asking getWorker for that
+// label, then telling the worker to import the service module. Returning
+// the plain editor worker for every label makes that import call
+// `require.toUrl` on an undefined loader, which shows up as
+// "Cannot read properties of undefined (reading 'toUrl')".
+// Each service ships its own worker. They are inlined blobs, loaded only
+// when that language opens: a module-worker request is no-cors, so a
+// service worker cannot attach Cross-Origin-Resource-Policy, and COEP
+// blocks it. A blob URL does not need that header.
+type WorkerFactory = new () => Worker;
+
+function workerFrom(importer: () => Promise<{ default: WorkerFactory }>): Promise<Worker> {
+  return importer().then(({ default: Factory }) => new Factory());
+}
+
 self.MonacoEnvironment = {
-  getWorker: () => new editorWorker(),
+  getWorker(_workerId, label) {
+    if (label === "json") return workerFrom(() => import("monaco-editor/esm/vs/language/json/json.worker?worker&inline"));
+    if (label === "css" || label === "scss" || label === "less") {
+      return workerFrom(() => import("monaco-editor/esm/vs/language/css/css.worker?worker&inline"));
+    }
+    if (label === "html" || label === "handlebars" || label === "razor") {
+      return workerFrom(() => import("monaco-editor/esm/vs/language/html/html.worker?worker&inline"));
+    }
+    if (label === "typescript" || label === "javascript") {
+      return workerFrom(() => import("monaco-editor/esm/vs/language/typescript/ts.worker?worker&inline"));
+    }
+    return workerFrom(() => import("monaco-editor/esm/vs/editor/editor.worker?worker&inline"));
+  },
 };
 
 interface Props {
