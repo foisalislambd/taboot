@@ -344,22 +344,23 @@ test("node, vite, next, and go run in the guest", async ({ page }) => {
     await stay.evaluate((node) => (node as HTMLButtonElement).click());
     await expect(stay).toHaveText("Stay 1", { timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
-  // Fast Refresh can swallow the click that lands while the first compile
-  // is still settling. Click again only when /about was never requested.
+  // CI compiles /about (the prefetch) and still leaves the iframe on `/`.
+  // A refresh of the home document lands while that response is in flight
+  // and drops the navigation. Click again once the server has answered
+  // /about, which applies the route that is already built.
   let clicks = 0;
   await expect(async () => {
     const heading = await preview.getByRole("heading", { name: "About this starter" }).count();
     if (heading > 0) return;
     const url = await preview.locator("body").evaluate(() => location.href).catch(() => "");
     const term = await page.locator(".terminal-task .xterm-accessibility-tree").innerText().catch(() => "");
-    console.log(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-900)}`);
-    const requested = url.includes("/about") || term.includes("/about");
-    if (!requested && clicks < 4) {
+    console.log(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-700)}`);
+    if (!url.includes("/about") && clicks < 6) {
       clicks += 1;
       await preview.getByRole("link", { name: "About this starter" }).evaluate((node) => (node as HTMLAnchorElement).click());
     }
-    throw new Error(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-900)}`);
-  }).toPass({ timeout: 120_000, intervals: [1_000, 5_000, 5_000, 10_000] });
+    throw new Error(`about route not showing yet\nurl: ${url}\nterminal:\n${term.slice(-700)}`);
+  }).toPass({ timeout: 120_000, intervals: [20_000, 10_000, 10_000, 10_000] });
   await expect(preview.getByRole("button", { name: "Stay 1" })).toBeVisible();
   await shot(page, "13-next-nav.png");
   await preview.getByRole("button", { name: "Ask the API" }).evaluate((node) => (node as HTMLButtonElement).click());
