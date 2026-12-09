@@ -40,6 +40,7 @@ test("the workbench fits a phone, a tablet, and a desktop", async ({ page }) => 
   await expect(python).toBeEnabled({ timeout: 150_000 });
   await python.click();
   await expect(page.locator(".status-dot")).toBeVisible();
+  await expect(page.locator(".status-task")).toContainText(/Running: Python/, { timeout: 20_000 });
   await expect(page.locator(".monaco-editor")).toBeVisible();
   await expect(page.locator(".activity-bar")).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
@@ -49,11 +50,13 @@ test("the workbench fits a phone, a tablet, and a desktop", async ({ page }) => 
   await expect(page.getByRole("tab", { name: "Editor" })).toBeVisible();
   const runBox = await page.getByRole("button", { name: "Run", exact: true }).boundingBox();
   expect(runBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+  const tree = page.locator(".filetree");
+  if (!(await tree.isVisible())) await page.getByRole("button", { name: "Explorer" }).click();
+  await expect(tree).toBeVisible();
   await page.getByRole("button", { name: "Explorer" }).click();
-  await expect(page.locator(".filetree")).toBeVisible();
-  await page.getByRole("button", { name: "Explorer" }).click();
+  await expect(tree).toBeHidden();
   await page.getByRole("tablist", { name: "Workbench panes" }).getByRole("tab", { name: "Terminal" }).click();
-  await expect(page.locator(".terminal-host")).toBeVisible();
+  await expect(page.locator(".terminal-host:visible")).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(1);
   await shot(page, "21-layout-pixel7.png");
 

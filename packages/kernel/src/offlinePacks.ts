@@ -95,7 +95,7 @@ export function assessDependencies(kind: ProjectKind, packageJson?: string): Dep
             : kind === "static"
               ? "This is a static preview. There is no dev server and no package install."
               : kind === "unknown"
-                ? "Taboot could not tell how to run this project. Add a package.json or a source file it recognizes, or pick a template."
+                ? "Nothing here matches a Taboot template. Open a source file and press Run, or pick a template."
                 : "This runs with the interpreter in the guest. Extra packages are not installed.";
     const guidance = missing.length > 0 && kind !== "go" && kind !== "python" ? `${base} Not installed: ${missing.join(", ")}.` : base;
     return { pack: null, satisfied: [], missing, skippedTools, guidance };

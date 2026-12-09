@@ -10,7 +10,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function terminalText(page: Page): Promise<string> {
-  return page.locator(".xterm-accessibility-tree").innerText();
+  return page.locator(".terminal-host:not(.terminal-task) .xterm-accessibility-tree").innerText();
 }
 
 /**
@@ -22,6 +22,11 @@ async function terminalText(page: Page): Promise<string> {
 test("Pages layout boots Alpine from the same-origin image", async ({ page }, testInfo) => {
   const distroUrls: string[] = [];
   const distroStatuses: number[] = [];
+  const blocked: string[] = [];
+  page.on("requestfailed", (request) => {
+    const error = request.failure()?.errorText ?? "";
+    if (error.includes("BLOCKED_BY_RESPONSE")) blocked.push(`${error} ${request.url()}`);
+  });
   page.on("response", (response) => {
     if (!response.url().includes(".erofs") && !response.url().startsWith("blob:")) return;
     distroUrls.push(response.url());
@@ -90,16 +95,20 @@ test("Pages layout boots Alpine from the same-origin image", async ({ page }, te
   expect(foreign, `distro requests:\n${distroUrls.join("\n")}`).toEqual([]);
   expect(distroStatuses.some((status) => status === 206)).toBe(true);
 
+  const panes = page.getByRole("tablist", { name: "Workbench panes" });
+  if (await panes.isVisible()) await panes.getByRole("tab", { name: "Terminal" }).click();
+  // Auto-run leaves the task terminal selected. element.click() still
+  // reaches the shell tab when a drawer is painted over it.
+  await page.getByRole("tablist", { name: "Terminals" }).getByRole("tab", { name: "shell" }).evaluate((el) => {
+    (el as HTMLButtonElement).click();
+  });
+  const shell = page.locator(".terminal-host:not(.terminal-task)");
+  await expect(shell).toBeVisible();
   await expect.poll(async () => terminalText(page), { timeout: 30_000 }).toMatch(/\/work/);
-  // On a phone-width layout the explorer drawer covers the terminal.
-  // The xterm textarea still takes keyboard input.
-  if (testInfo.project.name === "mobile-chrome") {
-    await page.locator(".xterm-helper-textarea").focus();
-  } else {
-    await page.locator(".terminal-host").click();
-  }
+  await shell.locator(".xterm-helper-textarea").focus();
   await page.keyboard.type("echo $((40+2))");
   await page.keyboard.press("Enter");
   await expect.poll(async () => terminalText(page), { timeout: 30_000 }).toMatch(/\b42\b/);
+  expect(blocked, blocked.join("\n")).toEqual([]);
   await shot(page, `${testInfo.project.name}-03-shell.png`);
 });

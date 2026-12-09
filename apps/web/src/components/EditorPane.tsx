@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor";
-import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
+// Inline the worker. GitHub Pages cannot send Cross-Origin-Resource-Policy,
+// and a service worker cannot attach it to a module worker (the request is
+// no-cors, so the response becomes opaque and COEP blocks it). A blob URL
+// is same-origin and does not need that header.
+import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker&inline";
 import { detectLanguage } from "@taboot/kernel";
 
 self.MonacoEnvironment = {

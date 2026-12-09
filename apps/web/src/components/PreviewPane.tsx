@@ -15,6 +15,8 @@ interface Props {
   onReady?: (port: number) => void;
   onStart?: () => void;
   onStop?: () => void;
+  /** A hang, 502, or other preview failure the Problems panel should show. */
+  onProblem?: (message: string) => void;
 }
 
 type Status = "idle" | "starting" | "serving" | "error";
@@ -26,7 +28,7 @@ type Status = "idle" | "starting" | "serving" | "error";
  *   to the guest, so a Next or Vite dev server is a real page.
  * - Static: index.html with no server is rendered from the files.
  */
-export default function PreviewPane({ session, files, filesVersion, template, launchId, onStatus, onReady, onStart, onStop }: Props) {
+export default function PreviewPane({ session, files, filesVersion, template, launchId, onStatus, onReady, onStart, onStop, onProblem }: Props) {
   const server = template?.server ?? null;
   const hasIndex = files.listFiles().includes("index.html");
   const mode = server ? "guest" : hasIndex ? "static" : "none";
@@ -44,7 +46,9 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   const frameRef = useRef<HTMLIFrameElement>(null);
   const startGenRef = useRef(0);
   const onReadyRef = useRef(onReady);
+  const onProblemRef = useRef(onProblem);
   onReadyRef.current = onReady;
+  onProblemRef.current = onProblem;
 
   const setBlob = useCallback((url: string | null) => {
     if (blobRef.current) URL.revokeObjectURL(blobRef.current);
@@ -66,8 +70,10 @@ export default function PreviewPane({ session, files, filesVersion, template, la
           : "Static preview.",
       );
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       setStatus("error");
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(message);
+      onProblemRef.current?.(message);
     }
   }, [mode, files, filesVersion, setBlob]);
 
@@ -100,8 +106,10 @@ export default function PreviewPane({ session, files, filesVersion, template, la
         if (gen !== startGenRef.current) return;
         const proxied = await previewProxyReady();
         if (!proxied) {
+          const message = "The preview service worker is not controlling this page. Reload the tab and run again.";
           setStatus("error");
-          setMessage("The preview service worker is not controlling this page. Reload the tab and run again.");
+          setMessage(message);
+          onProblemRef.current?.(message);
           return;
         }
         const forward = server.paths ?? "strip";
@@ -124,10 +132,10 @@ export default function PreviewPane({ session, files, filesVersion, template, la
       }
     }
     if (gen !== startGenRef.current) return;
+    const message = `The server did not answer on port ${server.port}. ${lastError instanceof Error ? lastError.message : "Check the terminal for the command output."}`;
     setStatus("error");
-    setMessage(
-      `The server did not answer on port ${server.port}. ${lastError instanceof Error ? lastError.message : "Check the terminal for the command output."}`,
-    );
+    setMessage(message);
+    onProblemRef.current?.(message);
   }, [server, session, setBlob]);
 
   const stopServer = useCallback(() => {
@@ -253,7 +261,11 @@ export default function PreviewPane({ session, files, filesVersion, template, la
             } catch {
               text = "";
             }
-            if (!text.includes("Guest preview timed out") || proxyRetries.current >= 1) return;
+            if (!text.includes("Guest preview timed out")) return;
+            if (proxyRetries.current >= 1) {
+              onProblemRef.current?.("Guest preview timed out. The dev server did not finish a response in time.");
+              return;
+            }
             proxyRetries.current += 1;
             window.setTimeout(() => reloadFrame(), 500);
           }}

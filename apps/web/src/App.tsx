@@ -36,14 +36,17 @@ import SettingsPanel from "./components/SettingsPanel";
 import TaskTerminal, { type TaskRunner } from "./components/TaskTerminal";
 import TerminalPane from "./components/TerminalPane";
 import WelcomeScreen from "./components/WelcomeScreen";
-import { defaultWispUrl } from "./config";
+import ProblemsPane, { type ProblemItem } from "./components/ProblemsPane";
+import { coiEnabled, defaultWispUrl } from "./config";
+import { filesFromDrop } from "./lib/dropFiles";
 import { explainKernelDistroError } from "./lib/distroSource";
 import { importGithub } from "./lib/githubImport";
 import { ingestFileList, ingestZip } from "./lib/ingest";
 import { resolveDistroUrl } from "./lib/loadDistro";
 import { bindPreviewSession, guestPreviewBase } from "./lib/previewProxy";
+import { describeProblem, drainGlobalProblems } from "./lib/problems";
 import { commandWithGuestEnv, prepareTemplate } from "./lib/runtimes";
-import { loadJSON, loadSettings, saveJSON, type TabootSettings } from "./lib/storage";
+import { loadJSON, loadSettings, loadWorkspace, saveJSON, type TabootSettings } from "./lib/storage";
 import { zipStore } from "./lib/zip";
 
 function useNarrow(): boolean {
@@ -96,7 +99,19 @@ function planForRun(template: ProjectTemplate | null, projectPath: string, files
 
 type Phase = BootPhase | "ready";
 type Side = "explorer" | "settings";
-type PanelTab = "terminal" | "output";
+type PanelTab = "terminal" | "output" | "problems";
+
+function shouldAutoRun(template: ProjectTemplate | null, file: string | null): boolean {
+  if (template?.server) return true;
+  if (template?.run && file != null && template.mainFile === file) return true;
+  return file != null && isRunnable(file);
+}
+
+function looksLikeGithub(text: string): boolean {
+  if (text.length > 300) return false;
+  if (/^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(text)) return true;
+  return /^[\w.-]+\/[\w.-]+$/.test(text);
+}
 
 interface RunHandle {
   streaming: StreamingRun | null;
@@ -123,6 +138,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"info" | "warn">("warn");
+  const [problems, setProblems] = useState<ProblemItem[]>([]);
+  const [banner, setBanner] = useState<ProblemItem | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+  const [savedLabel, setSavedLabel] = useState("Saved");
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     loadJSON<string>("theme.v1", "dark") === "light" ? "light" : "dark",
   );
@@ -131,14 +151,25 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [importer, setImporter] = useState(false);
-  const [side, setSide] = useState<Side | null>("explorer");
-  const [showPreview, setShowPreview] = useState(false);
-  const [panelTab, setPanelTab] = useState<PanelTab>("terminal");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [side, setSide] = useState<Side | null>(() => {
+    const saved = loadWorkspace();
+    if (saved) return saved.side;
+    // A phone-width window uses the sidebar as a drawer. Starting it
+    // open covers the editor and the terminal, so the first view is the code.
+    if (window.matchMedia("(max-width: 1100px)").matches) return null;
+    return "explorer";
+  });
+  const [showPreview, setShowPreview] = useState(() => {
+    const saved = loadWorkspace();
+    if (saved) return saved.showPreview;
+    return false;
+  });
+  const [panelTab, setPanelTab] = useState<PanelTab>(() => loadWorkspace()?.panelTab ?? "terminal");
+  const [panelOpen, setPanelOpen] = useState(() => loadWorkspace()?.panelOpen ?? true);
   const [launchId, setLaunchId] = useState(0);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(() => new Set());
-  const [sidebarWidth, setSidebarWidth] = useState(264);
-  const [panelHeight, setPanelHeight] = useState(220);
+  const [sidebarWidth, setSidebarWidth] = useState(() => loadWorkspace()?.sidebarWidth ?? 264);
+  const [panelHeight, setPanelHeight] = useState(() => loadWorkspace()?.panelHeight ?? 220);
   const [previewTick, setPreviewTick] = useState(0);
   const [bootLine, setBootLine] = useState("");
 
@@ -164,10 +195,14 @@ export default function App() {
   });
   const [activeFile, setActiveFile] = useState<string | null>(() => {
     const list = files.listFiles();
+    const saved = loadWorkspace()?.activeFile;
+    if (saved && list.includes(saved)) return saved;
     return list.includes("main.py") ? "main.py" : (list[0] ?? null);
   });
   const [tabs, setTabs] = useState<string[]>(() => {
     const list = files.listFiles();
+    const restored = (loadWorkspace()?.tabs ?? []).filter((path) => list.includes(path));
+    if (restored.length > 0) return restored;
     const first = list.includes("main.py") ? "main.py" : list[0];
     return first ? [first] : [];
   });
@@ -182,9 +217,14 @@ export default function App() {
   const [termTab, setTermTab] = useState<"shell" | "task">("shell");
   const [portToast, setPortToast] = useState<number | null>(null);
   const [mobilePane, setMobilePane] = useState<"editor" | "preview" | "panel">("editor");
-  const [activityOpen, setActivityOpen] = useState(true);
+  const [activityOpen, setActivityOpen] = useState(() => loadWorkspace()?.activityOpen ?? true);
   const narrow = useNarrow();
-  const runRefFn = useRef<() => void>(() => undefined);
+  const runRefFn = useRef<(override?: { template: ProjectTemplate | null; file: string | null }) => void>(() => undefined);
+  const importDropRef = useRef<(transfer: DataTransfer) => void>(() => undefined);
+  const importGithubRef = useRef<(url: string, token?: string) => void>(() => undefined);
+  const importZipRef = useRef<(file: File) => void>(() => undefined);
+  const retriesRef = useRef(new Map<string, () => void>());
+  const saveTimer = useRef<number | undefined>(undefined);
 
   const refreshFiles = useCallback(() => {
     const list = files.listFiles();
@@ -252,7 +292,8 @@ export default function App() {
       } catch (bootError) {
         if (gen !== bootGenRef.current) return;
         const raw = bootError instanceof Error ? bootError.message : String(bootError);
-        setError(explainKernelDistroError(raw, imageUrl));
+        const described = describeProblem("boot", explainKernelDistroError(raw, imageUrl));
+        setError(`${described.title}\n\n${described.detail}\n\n${described.hint}`);
         setPhase(restore ? "ready" : "error");
         if (restore) {
           console.warn("Snapshot restore failed, booting fresh:", bootError);
@@ -272,6 +313,14 @@ export default function App() {
     void (async () => {
       const report = await checkBrowserSupport();
       if (cancelled) return;
+      if (coiEnabled && !window.crossOriginIsolated && sessionStorage.getItem("taboot.coi.reloaded")) {
+        setHints([
+          "This page is not cross-origin isolated, so the Linux guest cannot start.",
+          "Reload the tab and allow the service worker. Use a current Chrome, Edge, or Firefox. In-app browsers and some private modes block SharedArrayBuffer.",
+        ]);
+        setPhase("unsupported");
+        return;
+      }
       if (!report.ok) {
         setHints(supportHints(report));
         setPhase("unsupported");
@@ -312,6 +361,60 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (!entered) return;
+    saveJSON("workspace.v1", {
+      tabs,
+      activeFile,
+      side,
+      showPreview,
+      panelOpen,
+      panelTab,
+      sidebarWidth,
+      panelHeight,
+      activityOpen,
+    });
+  }, [entered, tabs, activeFile, side, showPreview, panelOpen, panelTab, sidebarWidth, panelHeight, activityOpen]);
+
+  useEffect(() => {
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      setDropActive(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (event.relatedTarget) return;
+      setDropActive(false);
+    };
+    const drop = (event: DragEvent) => {
+      if (!event.dataTransfer) return;
+      event.preventDefault();
+      setDropActive(false);
+      importDropRef.current(event.dataTransfer);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, .monaco-editor, [contenteditable='true']")) return;
+      const text = event.clipboardData?.getData("text/plain")?.trim() ?? "";
+      if (!looksLikeGithub(text)) return;
+      event.preventDefault();
+      importGithubRef.current(text);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
+  useEffect(() => {
     if (narrow) {
       setSide(null);
       setActivityOpen(true);
@@ -335,7 +438,10 @@ export default function App() {
         setSide((value) => (value ? null : "explorer"));
       } else if (meta && !event.shiftKey && key === "s") {
         event.preventDefault();
+        window.clearTimeout(saveTimer.current);
         setDirty(new Set());
+        setSavedLabel("Saved");
+        setNoticeTone("info");
         setNotice("Saved in this browser.");
       } else if (meta && event.key === "`") {
         event.preventDefault();
@@ -381,9 +487,12 @@ export default function App() {
     setExitInfo(null);
     setShowPreview(template.server !== null || template.files["index.html"] !== undefined);
     setLaunchId(0);
-    setSide("explorer");
+    setSide(window.matchMedia("(max-width: 1100px)").matches ? null : "explorer");
     setDirty(new Set());
     refreshFiles();
+    if (shouldAutoRun(template, template.mainFile)) {
+      queueMicrotask(() => runRefFn.current({ template, file: template.mainFile }));
+    }
   };
 
   const openImported = (tree: Record<string, string>, label: string, skipped = 0) => {
@@ -408,15 +517,19 @@ export default function App() {
     setExitInfo(null);
     setShowPreview(matched?.server != null || Object.keys(tree).some((path) => path.endsWith(".html")));
     setLaunchId(0);
-    setSide("explorer");
+    setSide(window.matchMedia("(max-width: 1100px)").matches ? null : "explorer");
     setDirty(new Set());
     refreshFiles();
     const skippedNote = skipped > 0 ? `Skipped ${skipped} files (too large, binary, or unreadable).` : "";
+    setNoticeTone(report.missing.length > 0 ? "warn" : "info");
     setNotice(
       [`Imported ${label} as ${detected.label}.`, report.guidance, ...adapted.notes, skippedNote]
         .filter((part) => part.length > 0)
         .join(" "),
     );
+    if (shouldAutoRun(matched, open)) {
+      queueMicrotask(() => runRefFn.current({ template: matched, file: open }));
+    }
   };
 
   const newFile = (dir?: string) => {
@@ -424,6 +537,7 @@ export default function App() {
     if (!name) return;
     try {
       if (files.readText(name) !== undefined) {
+        setNoticeTone("info");
         setNotice(`${name} already exists — opened it instead of overwriting.`);
         openFile(name);
         return;
@@ -432,7 +546,7 @@ export default function App() {
       openFile(name);
       refreshFiles();
     } catch (writeError) {
-      setNotice(writeError instanceof Error ? writeError.message : String(writeError));
+      reportProblem("file", writeError);
     }
   };
 
@@ -443,6 +557,7 @@ export default function App() {
     if (text === undefined) return;
     try {
       if (files.readText(next) !== undefined) {
+        setNoticeTone("warn");
         setNotice(`${next} already exists.`);
         return;
       }
@@ -452,7 +567,7 @@ export default function App() {
       if (activeFile === path) setActiveFile(next);
       refreshFiles();
     } catch (renameError) {
-      setNotice(renameError instanceof Error ? renameError.message : String(renameError));
+      reportProblem("file", renameError);
     }
   };
 
@@ -464,7 +579,7 @@ export default function App() {
       files.writeText(keep, "");
       refreshFiles();
     } catch (writeError) {
-      setNotice(writeError instanceof Error ? writeError.message : String(writeError));
+      reportProblem("file", writeError);
     }
   };
 
@@ -479,13 +594,14 @@ export default function App() {
       if (activeFile === path) setActiveFile(next);
       refreshFiles();
     } catch (moveError) {
-      setNotice(moveError instanceof Error ? moveError.message : String(moveError));
+      reportProblem("file", moveError);
     }
   };
 
   const copyPath = async (path: string) => {
     try {
       await navigator.clipboard.writeText(path);
+      setNoticeTone("info");
       setNotice(`Copied ${path}`);
     } catch {
       setNotice(path);
@@ -534,10 +650,34 @@ export default function App() {
     setOutput((prev) => [...prev.slice(-400), text]);
   }, []);
 
-  const run = () => {
+  const reportProblem = useCallback((source: string, error: unknown, retry?: () => void) => {
+    const described = describeProblem(source, error);
+    const id = `${source}:${described.title}`;
+    const item: ProblemItem = { id, title: described.title, detail: described.detail, hint: described.hint, retry: described.retry && !!retry };
+    if (item.retry && retry) retriesRef.current.set(id, retry);
+    else retriesRef.current.delete(id);
+    setProblems((prev) => [...prev.filter((problem) => problem.id !== id), item]);
+    setBanner(item);
+    setNotice(null);
+    setPanelOpen(true);
+    setPanelTab("problems");
+    appendOutput(`\n[${source}] ${described.title}\n${described.detail}\n${described.hint}\n`);
+  }, [appendOutput]);
+
+  useEffect(() => {
+    const flush = () => {
+      for (const queued of drainGlobalProblems()) reportProblem(queued.source, queued.message);
+    };
+    flush();
+    const onProblem = () => flush();
+    window.addEventListener("taboot-problem", onProblem);
+    return () => window.removeEventListener("taboot-problem", onProblem);
+  }, [reportProblem]);
+
+  const run = (override?: { template: ProjectTemplate | null; file: string | null }) => {
     const current = sessionRef.current;
-    const templateNow = templateId ? (templateById(templateId) ?? null) : null;
-    const file = activeFile;
+    const templateNow = override ? override.template : templateId ? (templateById(templateId) ?? null) : null;
+    const file = override ? override.file : activeFile;
     if (!current) return;
     if (!templateNow?.server && !file) return;
     const launch = () => {
@@ -578,6 +718,39 @@ export default function App() {
   };
   runRefFn.current = run;
 
+  const startGithub = (url: string, token = "") => {
+    setNoticeTone("info");
+    setNotice("Importing from GitHub…");
+    void importGithub(url, token, (line) => {
+      setNoticeTone("info");
+      setNotice(line);
+    })
+      .then((result) => {
+        openImported(result.files, result.label, result.truncated.length);
+      })
+      .catch((importError: unknown) => reportProblem("github", importError, () => startGithub(url, token)));
+  };
+  importGithubRef.current = startGithub;
+
+  const startZip = (file: File) => {
+    void ingestZip(file)
+      .then((tree) => openImported(tree, file.name))
+      .catch((importError: unknown) => reportProblem("zip", importError));
+  };
+  importZipRef.current = startZip;
+
+  const startDrop = (transfer: DataTransfer) => {
+    void filesFromDrop(transfer)
+      .then((dropped) => {
+        if (dropped.length === 0) throw new Error("No files were imported.");
+        const only = dropped.length === 1 ? dropped[0] : undefined;
+        if (only && /\.zip$/i.test(only.name) && !only.name.includes("/")) return ingestZip(only).then((tree) => openImported(tree, only.name.split("/").pop() || only.name));
+        return ingestFileList(dropped).then((tree) => openImported(tree, "dropped files"));
+      })
+      .catch((dropError: unknown) => reportProblem("import", dropError));
+  };
+  importDropRef.current = startDrop;
+
   const saveSnapshot = async () => {
     const current = sessionRef.current;
     if (!current) return;
@@ -590,7 +763,7 @@ export default function App() {
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (snapshotError) {
-      setNotice(`Snapshot failed: ${snapshotError instanceof Error ? snapshotError.message : String(snapshotError)}`);
+      reportProblem("snapshot", snapshotError, () => void saveSnapshot());
       return;
     }
     await boot(settings);
@@ -609,7 +782,7 @@ export default function App() {
         failures.push(resetError instanceof Error ? resetError.message : String(resetError));
       }
     }
-    if (failures.length > 0) setNotice(`Guest disk reset reported problems: ${failures.join("; ")}`);
+    if (failures.length > 0) reportProblem("disk", failures.join("; "), () => void resetDisk());
     await boot(settings);
   };
 
@@ -627,6 +800,7 @@ export default function App() {
       { id: "preview", title: "Toggle preview", run: () => setShowPreview((value) => !value) },
       { id: "terminal", title: "Show terminal", run: () => setPanelTab("terminal") },
       { id: "output", title: "Show output", run: () => setPanelTab("output") },
+      { id: "problems", title: "Show problems", run: () => { setPanelOpen(true); setPanelTab("problems"); } },
       { id: "theme", title: theme === "dark" ? "Use light theme" : "Use dark theme", run: () => setTheme((value) => (value === "dark" ? "light" : "dark")) },
       { id: "settings", title: "Guest settings", run: () => setSide("settings") },
       { id: "explorer", title: "Explorer", run: () => setSide("explorer") },
@@ -646,6 +820,43 @@ export default function App() {
     }
     return list;
   })();
+
+  const alertBar = (
+    <>
+      {notice && (
+        <div className={noticeTone === "info" ? "notice notice-info" : "notice"} role="status">
+          <span>{notice}</span>
+          <button type="button" className="mini" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {banner && (
+        <div className="notice" role="alert">
+          <span>
+            <strong>{banner.title}. </strong>
+            {banner.hint}
+          </span>
+          {banner.retry && (
+            <button
+              type="button"
+              className="primary mini"
+              onClick={() => {
+                const retry = retriesRef.current.get(banner.id);
+                setBanner(null);
+                retry?.();
+              }}
+            >
+              Retry
+            </button>
+          )}
+          <button type="button" className="mini" onClick={() => setBanner(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+    </>
+  );
 
   if (phase === "unsupported" || phase === "error" || (entered && phase !== "ready")) {
     return (
@@ -667,9 +878,19 @@ export default function App() {
         progress={progress}
         onPick={(item) => applyTemplate(item, { skipConfirm: !entered })}
         onClose={overlay ? () => setPicker(false) : undefined}
+        onImportGithub={(url) => startGithub(url)}
+        onImportZip={startZip}
       />
     );
-    if (!overlay) return screen;
+    if (!overlay) {
+      return (
+        <>
+          {alertBar}
+          {screen}
+          {dropActive && <div className="drop-overlay" role="status">Drop a folder, files, or a zip to import</div>}
+        </>
+      );
+    }
   }
 
   const narrowClass = narrow ? `is-narrow pane-${mobilePane}` : "";
@@ -683,6 +904,8 @@ export default function App() {
           progress=""
           onPick={(item) => applyTemplate(item)}
           onClose={() => setPicker(false)}
+          onImportGithub={(url) => startGithub(url)}
+          onImportZip={startZip}
         />
       )}
       <CommandPalette open={palette} commands={commands} onClose={() => setPalette(false)} />
@@ -700,19 +923,15 @@ export default function App() {
         onClose={() => setImporter(false)}
         onGithub={(url, token) => {
           setImporter(false);
-          setNotice("Importing from GitHub…");
-          void importGithub(url, token, setNotice)
-            .then((result) => {
-              openImported(result.files, result.label, result.truncated.length);
-            })
-            .catch((importError) => setNotice(importError instanceof Error ? importError.message : String(importError)));
+          startGithub(url, token);
         }}
         onFiles={(list, zip) => {
           setImporter(false);
-          const job = zip && list[0] ? ingestZip(list[0]) : ingestFileList(list);
+          const file = list[0];
+          const job = zip && file ? ingestZip(file) : ingestFileList(list);
           void job
-            .then((tree) => openImported(tree, zip ? list[0]?.name || "zip" : "local files"))
-            .catch((importError) => setNotice(importError instanceof Error ? importError.message : String(importError)));
+            .then((tree) => openImported(tree, zip ? file?.name || "zip" : "local files"))
+            .catch((importError: unknown) => reportProblem(zip ? "zip" : "import", importError));
         }}
       />
       <header className="titlebar">
@@ -726,14 +945,8 @@ export default function App() {
         </button>
         <span />
       </header>
-      {notice && (
-        <div className="notice" role="status">
-          <span>{notice}</span>
-          <button type="button" className="mini" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
-        </div>
-      )}
+      {alertBar}
+      {dropActive && <div className="drop-overlay" role="status">Drop a folder, files, or a zip to import</div>}
       {portToast != null && (
         <div className="port-toast" role="status">
           <strong>Port {portToast}</strong>
@@ -785,14 +998,7 @@ export default function App() {
               onDelete={deleteFile}
               onMove={moveFile}
               onCopyPath={(path) => void copyPath(path)}
-              onDropExternal={(list) => {
-                const first = list instanceof FileList ? list[0] : undefined;
-                const zip = first && list.length === 1 && first.name.endsWith(".zip");
-                const job = zip ? ingestZip(first) : ingestFileList(list instanceof FileList ? list : []);
-                void job
-                  .then((tree) => openImported(tree, zip ? first.name : "dropped files"))
-                  .catch((dropError) => setNotice(dropError instanceof Error ? dropError.message : String(dropError)));
-              }}
+              onDropExternal={(transfer) => importDropRef.current(transfer)}
             />
             <div
               className="resizer vertical"
@@ -916,7 +1122,13 @@ export default function App() {
                   files.writeText(path, content);
                   saveJSON("project.v1", files.toTree());
                   setDirty((prev) => new Set(prev).add(path));
+                  setSavedLabel("Saving…");
                   setPreviewTick((value) => value + 1);
+                  window.clearTimeout(saveTimer.current);
+                  saveTimer.current = window.setTimeout(() => {
+                    setDirty(new Set());
+                    setSavedLabel("Saved");
+                  }, 400);
                 }}
               />
             </div>
@@ -933,6 +1145,7 @@ export default function App() {
                   onStart={() => run()}
                   onStop={stopRun}
                   onReady={(port) => setPortToast(port)}
+                  onProblem={(message) => reportProblem("preview", message, () => runRefFn.current())}
                 />
               </aside>
             )}
@@ -958,6 +1171,9 @@ export default function App() {
               </button>
               <button type="button" role="tab" aria-selected={panelTab === "output"} className={panelTab === "output" ? "active" : ""} onClick={() => setPanelTab("output")}>
                 <span className="codicon codicon-output" aria-hidden="true" /> Output
+              </button>
+              <button type="button" role="tab" aria-selected={panelTab === "problems"} className={panelTab === "problems" ? "active" : ""} onClick={() => setPanelTab("problems")}>
+                <span className="codicon codicon-warning" aria-hidden="true" /> Problems{problems.length > 0 ? ` (${problems.length})` : ""}
               </button>
               {panelTab === "terminal" && (
                 <span className="term-tabs" role="tablist" aria-label="Terminals">
@@ -994,11 +1210,29 @@ export default function App() {
                       const current = templateId ? (templateById(templateId) ?? null) : null;
                       if (current?.server) setLaunchId((value) => value + 1);
                     }}
+                    onProblem={(message) => {
+                      setExitInfo(message);
+                      reportProblem("task", message, () => runRefFn.current());
+                    }}
                   />
                 )}
               </div>
               <div hidden={panelTab !== "output"}>
                 <OutputPane lines={output} running={running} exitInfo={exitInfo} onClear={() => setOutput([])} />
+              </div>
+              <div hidden={panelTab !== "problems"}>
+                <ProblemsPane
+                  problems={problems}
+                  onRetry={(id) => retriesRef.current.get(id)?.()}
+                  onDismiss={(id) => {
+                    setProblems((prev) => prev.filter((problem) => problem.id !== id));
+                    setBanner((current) => (current?.id === id ? null : current));
+                  }}
+                  onClear={() => {
+                    setProblems([]);
+                    setBanner(null);
+                  }}
+                />
               </div>
             </div>
           </section>
@@ -1012,6 +1246,7 @@ export default function App() {
           {running ? `Running: ${template?.name ?? "task"}` : "No task"}
         </span>
         {bootLine && <span className="status-progress">{bootLine}</span>}
+        <span>{savedLabel}</span>
         <span className="toolbar-spacer" />
         <button type="button" onClick={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}>
           {theme === "dark" ? "Dark" : "Light"}

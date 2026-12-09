@@ -35,7 +35,10 @@ async function github(url: string, token: string): Promise<Response> {
   const response = await fetch(url, { headers: headers(token) });
   if (response.status === 401 || response.status === 403) {
     const remaining = response.headers.get("x-ratelimit-remaining");
-    if (remaining === "0") {
+    const body = await response.text().catch(() => "");
+    // The rate-limit header is not visible to script unless the response
+    // exposes it. GitHub's JSON body still says "rate limit".
+    if (remaining === "0" || /rate limit/i.test(body)) {
       throw new Error("GitHub rate limit reached. Add a personal access token (it stays in this tab only) or wait and try again.");
     }
     if (response.status === 401) throw new Error("GitHub rejected that token.");

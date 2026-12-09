@@ -105,11 +105,28 @@ label.check input { width: auto; }
 /* ---------- workbench ---------- */
 .workbench { display: flex; flex-direction: column; height: 100vh; background: var(--bg); color: var(--text); }
 .notice {
+  position: relative; z-index: 35;
   display: flex; align-items: center; gap: 0.75rem;
   padding: 0.4rem 0.8rem; background: #3a2b12; color: #f2c979;
   border-bottom: 1px solid var(--border); font-size: 0.85rem;
 }
+.notice-info { background: #12301f; color: #b7ebc8; }
+:root[data-theme="light"] .notice { background: #fff6e0; color: #6b4a00; }
+:root[data-theme="light"] .notice-info { background: #e7f6ec; color: #14532d; }
 .notice span { flex: 1; line-height: 1.4; }
+.welcome-import { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 1rem; }
+.welcome-import input { flex: 1 1 14rem; min-width: 0; }
+.problem-list { list-style: none; margin: 0; padding: 0.4rem 0.8rem 0.8rem; overflow: auto; }
+.problem-list li { border-bottom: 1px solid var(--border); padding: 0.45rem 0; }
+.problem-list h3 { margin: 0; font-size: 0.85rem; }
+.problem-list p { margin: 0.15rem 0; color: var(--muted); font-size: 0.8rem; white-space: pre-wrap; }
+.problem-actions { display: flex; gap: 0.35rem; }
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-items: center;
+  background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 1.15rem; text-align: center; padding: 1rem;
+  outline: 3px dashed #7ee0a3; outline-offset: -12px; pointer-events: none;
+}
+.panel-tabs { flex-wrap: wrap; }
 .logo { display: grid; place-items: center; }
 .titlebar {
   height: 2.2rem; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;

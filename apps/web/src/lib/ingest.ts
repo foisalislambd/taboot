@@ -49,7 +49,11 @@ export async function ingestFileList(list: FileList | File[]): Promise<Record<st
 /** Read one zip archive into project files, stripping a single root folder. */
 export async function ingestZip(file: File): Promise<Record<string, string>> {
   if (file.size > MAX_ZIP_BYTES) throw new Error(`Zip files are limited to ${MAX_ZIP_BYTES / 1_000_000} MB.`);
-  const entries = stripSingleRoot(await unzip(new Uint8Array(await file.arrayBuffer())));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error("That file is not a zip archive.");
+  }
+  const entries = stripSingleRoot(await unzip(bytes));
   const files: Record<string, string> = {};
   let total = 0;
   let count = 0;
