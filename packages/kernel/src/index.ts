@@ -9,7 +9,7 @@ export {
   type AgentToolSet,
   type JsonSchema,
 } from "./agent.js";
-export { ProjectFiles, coerceProjectTree, normalizeProjectPath } from "./files.js";
+export { ProjectFiles, coerceProjectTree, isGeneratedProjectPath, normalizeProjectPath } from "./files.js";
 export {
   detectLanguage,
   fileExtension,

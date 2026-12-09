@@ -81,9 +81,6 @@ export function bindHmrBridge(next: TabootSession | null): void {
 
 function noteHmr(text: string): void {
   if (text.includes('"type":"ping"') || text.includes('"type":"pong"')) return;
-  // A full-reload request is not a hot update. The preview still reloads
-  // when the user edits a file.
-  if (text.includes("serverComponentChanges") || text.includes('"reloadPage"')) return;
   window.dispatchEvent(new CustomEvent("taboot-hmr"));
 }
 

@@ -18,6 +18,7 @@ import {
   assessDependencies,
   detectProject,
   ensureDevBase,
+  isGeneratedProjectPath,
   templateById,
   type ProjectTemplate,
   type RunPlan,
@@ -286,7 +287,12 @@ export default function App() {
   useEffect(() => {
     if (!session) return;
     let timer: number | undefined;
-    const unsubscribe = session.files.onGuestChange(() => {
+    const unsubscribe = session.files.onGuestChange((change) => {
+      // Next and Vite write their own caches into the project while a
+      // route compiles. That is not an edit: refreshing the file tree
+      // reloads the preview and throws away client state.
+      const paths = [change.path, change.to].filter((value): value is string => typeof value === "string");
+      if (paths.length > 0 && paths.every((path) => isGeneratedProjectPath(path))) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(refreshFiles, 400);
     });
