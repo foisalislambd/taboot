@@ -61,10 +61,11 @@ version.
 
 Two release-time details: the CLI's tarball contains the built web app
 (`packages/cli/app/`, copied from `apps/web/dist` by its build) but
-**not** the distro image — the `taboot` server downloads it once into
-its cache (or takes `--distro`), so the tarball stays small and the
-image has one canonical source. The distro package's tarball does
-contain `alpine.erofs`, fetched into `packages/distro-alpine/` by
+**not** the distro image or the guest runtimes — the `taboot` server
+downloads those once into its cache (or takes `--distro` / a local
+`runtimes/` tree), so the tarball stays small and each file has one
+canonical source. The distro package's tarball does contain
+`alpine.erofs`, fetched into `packages/distro-alpine/` by
 `scripts/fetch-distro.mjs` in the pack step — the image is never in
 git.
 

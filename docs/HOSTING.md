@@ -174,8 +174,9 @@ instead of a bare `Failed to fetch`.
 `npx @taboot/cli` serves the built app on your machine with the
 correct COOP/COEP headers and Range support — the zero-config way to
 try Taboot or to develop against it. The CLI package ships no distro
-image: on first use the server downloads it once into
-`~/.cache/taboot/distros/` (from the distros-v1 release assets, with
-the npm CDN as fallback), or serves a local one via
-`taboot --distro <path>` for offline use. See
-`packages/cli/README.md`.
+image and no guest runtimes: on first use the server downloads the
+image once into `~/.cache/taboot/distros/` (from the distros-v1
+release assets, with the npm CDN as fallback), or serves a local one
+via `taboot --distro <path>` for offline use. Missing
+`/runtimes/<file>` requests are fetched once from the GitHub Pages
+site into `~/.cache/taboot/runtimes/`. See `packages/cli/README.md`.

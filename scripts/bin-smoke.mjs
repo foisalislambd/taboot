@@ -81,6 +81,13 @@ try {
   const cliTarball = tarballs.find((t) => t.includes("taboot-cli"));
   const { stdout: cliContents } = await run("tar", ["-tzf", cliTarball]);
   check("CLI tarball ships no bundled distro image", !cliContents.includes("app/distros/alpine.erofs"));
+  check("CLI tarball ships no bundled guest runtimes", !cliContents.includes("app/runtimes/"));
+  const { stdout: cliPackStat } = await run("stat", ["-c", "%s", cliTarball]);
+  const cliPackBytes = Number(cliPackStat.trim());
+  check(
+    `CLI tarball is under 50 MB (got ${(cliPackBytes / (1024 * 1024)).toFixed(1)} MB)`,
+    Number.isFinite(cliPackBytes) && cliPackBytes > 0 && cliPackBytes < 50 * 1024 * 1024,
+  );
 
   // 3. taboot (CLI): run from a DIFFERENT cwd (/) — the bundled app
   //    must resolve relative to the package, never the cwd. The image
@@ -119,6 +126,12 @@ try {
   const total = Number(range.split("/").pop());
   check(`served distro image is a real image (${total} bytes)`, Number.isFinite(total) && total > 1_000_000);
   await distro.arrayBuffer();
+  // The published bundle has no runtimes/; the server must still
+  // answer /runtimes/python3 by fetching the Pages copy once.
+  const runtime = await fetch(`http://127.0.0.1:${CLI_PORT}/runtimes/python3`);
+  check("taboot serves /runtimes/python3 from the on-demand cache", runtime.status === 200);
+  const runtimeBytes = (await runtime.arrayBuffer()).byteLength;
+  check(`served python3 runtime is a real file (${runtimeBytes} bytes)`, runtimeBytes > 1000);
   cli.kill("SIGTERM");
 
   // 4. taboot-wisp: /healthz answers.

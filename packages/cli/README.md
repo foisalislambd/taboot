@@ -48,6 +48,26 @@ image. If the served root itself contains `distros/*.erofs` files
 (e.g. your own `--root` build), those are served directly and the
 machinery above never engages.
 
+## Where the guest runtimes come from
+
+The package also ships **no guest runtimes**. Node, Next, Go and the
+framework packs are ~300 MB together; bundling them made the 0.2.0
+tarball 245 MB, which npm refused. When the app asks for
+`/runtimes/<file>`:
+
+1. **The served root**, if that file is already there (your own
+   `--root` build, or the GitHub Pages artifact).
+2. **The download cache** — `~/.cache/taboot/runtimes/` by default
+   (`TABOOT_RUNTIME_CACHE_DIR` overrides; `XDG_CACHE_HOME` is
+   honoured).
+3. **A one-time download** from
+   `https://foisalislambd.github.io/taboot/runtimes/<file>` (or
+   `TABOOT_RUNTIME_URL`'s base). Downloads are size-verified, cached
+   atomically, and shared between concurrent requests; failures
+   answer 502 and are never cached.
+
+GitHub Pages still serves `/runtimes/*` from the web build itself.
+
 ## Options
 
 ```
@@ -62,16 +82,19 @@ taboot [--port 4173] [--host 127.0.0.1] [--root <dir>] [--distro <path>]
 | `--distro <path>` / `TABOOT_DISTRO_PATH` | — | Local guest image (offline) |
 | `TABOOT_DISTRO_URL` | distros-v1 release base | Base URL images download from |
 | `TABOOT_DISTRO_CACHE_DIR` | `~/.cache/taboot/distros` | Download cache location |
+| `TABOOT_RUNTIME_URL` | GitHub Pages `…/taboot/runtimes` | Base URL runtimes download from |
+| `TABOOT_RUNTIME_CACHE_DIR` | `~/.cache/taboot/runtimes` | Runtime download cache location |
 
 ## Packaging note
 
 The bundle is deterministic: `scripts/bundle-web-app.mjs` copies the
-built web app and strips `distros/` entirely, so the tarball is the
-same no matter who packs it. (0.1.0's hand-packed tarball silently
-shipped a bundle whose image depended on the packer's tree and whose
-app could not boot; 0.1.1 bundled the image to fix that; the current
-design removes it from the tarball and lets the server fetch it
-instead — smaller installs, one canonical image source.)
+built web app and strips `distros/` and `runtimes/` entirely, so the
+tarball is the same no matter who packs it. (0.1.0's hand-packed
+tarball silently shipped a bundle whose image depended on the
+packer's tree and whose app could not boot; 0.1.1 bundled the image
+to fix that; later versions remove the image and the runtimes from
+the tarball and let the server fetch them instead — smaller
+installs, one canonical source for each file.)
 
 ## License
 

@@ -234,7 +234,7 @@ stays private. Sizes are the measured npm tarballs.
 |---|---|---|---|
 | [`@taboot/kernel`](packages/kernel) | Typed TypeScript wrapper over the `unkernel` SDK: sessions, project files, run plans, allowlists, snapshots, agent tools | ~27 KB | `npm install @taboot/kernel` |
 | [`@taboot/mcp`](packages/mcp) | MCP stdio server (`taboot-mcp`): boots a guest in Node and serves the agent tools to any MCP client | ~5 KB | `npx -y @taboot/mcp` |
-| [`@taboot/cli`](packages/cli) | Local server (`taboot`): serves Taboot with COOP/COEP headers + Range support; downloads the guest image once and caches it | ~7.4 MB | `npx @taboot/cli` |
+| [`@taboot/cli`](packages/cli) | Local server (`taboot`): serves Taboot with COOP/COEP headers + Range support; downloads the guest image and runtimes once and caches them | ~7.4 MB | `npx @taboot/cli` |
 | [`@taboot/wisp`](services/wisp) | Wisp proxy launcher (`taboot-wisp`) + host allowlist for guest networking | ~5 KB | `npm install -g @taboot/wisp` |
 | [`@taboot/distro-alpine`](packages/distro-alpine) | The Alpine guest image (`alpine.erofs`) as an npm asset package, for CDN loading | ~3.98 MB | `npm install @taboot/distro-alpine` |
 | `@taboot/web` (private) | The Vite + React app — the deployed site | — | — |
@@ -255,8 +255,10 @@ npx @taboot/cli
 ```
 
 The first run downloads the ~4 MB Alpine image once into
-`~/.cache/taboot/distros/` and reuses it after that. Fully offline
-instead: `npx @taboot/cli --distro /path/to/alpine.erofs` (or set
+`~/.cache/taboot/distros/` and reuses it after that. Guest runtimes
+(Node, Next, Go, the framework packs) download on first use into
+`~/.cache/taboot/runtimes/`. Fully offline instead:
+`npx @taboot/cli --distro /path/to/alpine.erofs` (or set
 `TABOOT_DISTRO_PATH`). Options: `--port`, `--host`, `--root <dir>`
 to serve your own build of the app.
 

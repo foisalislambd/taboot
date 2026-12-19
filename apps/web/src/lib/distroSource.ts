@@ -13,7 +13,7 @@
 export type DistroId = "alpine" | "debian";
 
 /** Kept in lockstep with packages/distro-alpine/package.json (see the unit test). */
-export const DISTRO_ALPINE_CDN_VERSION = "0.2.0";
+export const DISTRO_ALPINE_CDN_VERSION = "0.2.1";
 
 /**
  * SHA-256 of the guest images published with unkernel 0.3.0-261211-8c60aa6

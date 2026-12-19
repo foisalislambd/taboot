@@ -198,3 +198,71 @@ test("an unobtainable image answers 502 with the offline hint, not a bare 404", 
   assert.equal(res.status, 502);
   assert.match(await res.text(), /--distro/);
 });
+
+// --- Runtime delivery (the slimmed CLI ships no runtimes) ----------
+
+const RUNTIME_BODY = Buffer.alloc(4_096, 9);
+
+test("a local runtimes/ file is served from the root without fetching", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "taboot-runtime-local-"));
+  await writeFile(path.join(dir, "index.html"), "<!doctype html><title>taboot</title>");
+  await writeFile(path.join(dir, "file.txt"), "0123456789abcdef");
+  await mkdir(path.join(dir, "runtimes"));
+  await writeFile(path.join(dir, "runtimes", "python3"), RUNTIME_BODY);
+  const proc = await spawnServer(
+    ["--root", dir],
+    { TABOOT_RUNTIME_URL: "http://127.0.0.1:1/none" },
+    18177,
+  );
+  t.after(() => proc.kill("SIGKILL"));
+  const res = await fetch("http://127.0.0.1:18177/runtimes/python3");
+  assert.equal(res.status, 200);
+  assert.equal((await res.arrayBuffer()).byteLength, RUNTIME_BODY.length);
+});
+
+test("a missing runtime is downloaded once into the cache, then reused", async (t) => {
+  let hits = 0;
+  const mirror = createServer((req, res) => {
+    hits++;
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": RUNTIME_BODY.length });
+    res.end(RUNTIME_BODY);
+  });
+  await new Promise((r) => mirror.listen(0, "127.0.0.1", r));
+  t.after(() => mirror.close());
+  const mirrorPort = mirror.address().port;
+
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "taboot-runtime-cache-"));
+  const proc = await spawnServer(
+    ["--root", root],
+    { TABOOT_RUNTIME_URL: `http://127.0.0.1:${mirrorPort}`, TABOOT_RUNTIME_CACHE_DIR: cacheDir },
+    18178,
+  );
+  t.after(() => proc.kill("SIGKILL"));
+
+  const first = await fetch("http://127.0.0.1:18178/runtimes/node");
+  assert.equal(first.status, 200);
+  assert.equal((await first.arrayBuffer()).byteLength, RUNTIME_BODY.length);
+  assert.equal(hits, 1);
+  const cached = await stat(path.join(cacheDir, "node"));
+  assert.equal(cached.size, RUNTIME_BODY.length);
+
+  const second = await fetch("http://127.0.0.1:18178/runtimes/node");
+  assert.equal(second.status, 200);
+  await second.arrayBuffer();
+  assert.equal(hits, 1, "second request is served from the cache, not re-downloaded");
+});
+
+test("an unobtainable runtime answers 502, not a bare 404 or the SPA shell", async (t) => {
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "taboot-runtime-502-"));
+  const proc = await spawnServer(
+    ["--root", root],
+    { TABOOT_RUNTIME_URL: "http://127.0.0.1:1/none", TABOOT_RUNTIME_CACHE_DIR: cacheDir },
+    18179,
+  );
+  t.after(() => proc.kill("SIGKILL"));
+  const res = await fetch("http://127.0.0.1:18179/runtimes/next.tar.gz", {
+    headers: { accept: "text/html" },
+  });
+  assert.equal(res.status, 502);
+  assert.match(await res.text(), /guest runtime next\.tar\.gz/);
+});

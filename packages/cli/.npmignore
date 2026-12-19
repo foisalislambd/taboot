@@ -1,0 +1,4 @@
+# Guest runtimes are fetched on demand by the taboot server. Shipping
+# them made the 0.2.0 tarball 245 MB and npm refused it with 413.
+app/runtimes
+app/runtimes/**
