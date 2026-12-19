@@ -13,7 +13,17 @@
 export type DistroId = "alpine" | "debian";
 
 /** Kept in lockstep with packages/distro-alpine/package.json (see the unit test). */
-export const DISTRO_ALPINE_CDN_VERSION = "0.1.2";
+export const DISTRO_ALPINE_CDN_VERSION = "0.2.0";
+
+/**
+ * SHA-256 of the guest images published with unkernel 0.3.0-261211-8c60aa6
+ * (`distros.json`). Passed to the kernel so snapshot/restore matches the
+ * image by content, not by URL or ETag.
+ */
+export const DISTRO_SHA256: Record<DistroId, string> = {
+  alpine: "562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc",
+  debian: "15c80aff5089bf6cbcd82964bcecafa1bea5086aa526170bcbd4974b947cdf78",
+};
 
 /** Below this, a 200 body is an error page, not a guest image. */
 export const DISTRO_BUFFER_MIN_BYTES = 1_000_000;

@@ -46,6 +46,7 @@ const session = await withTimeout(
     files,
     worker: false,
     persistentDisk: false,
+    zram: true,
     log: (m) => console.log("[guest]", m),
   }),
   120_000,
@@ -62,6 +63,22 @@ try {
   console.log("cat /work/hello.txt:", JSON.stringify(cat.stdout));
   if (cat.exitCode !== 0) throw new Error("cat failed");
   if (!cat.stdout.includes("hello from the host")) throw new Error("project mount broken");
+
+  const swaps = await withTimeout(session.exec("cat", ["/proc/swaps"]), 15_000, "zram swaps");
+  console.log("swaps:", JSON.stringify(swaps.stdout));
+  if (!/zram/.test(swaps.stdout)) throw new Error("zram swap was not enabled");
+
+  let knocked = false;
+  const stopKnock = session.onKnock(8123, () => {
+    knocked = true;
+  });
+  // onKnock is the vsock host-port notification: a guest connect to that
+  // host port is refused, and the callback runs. TCP listen itself is
+  // still detected by connectGuest / fetchGuest below.
+  await withTimeout(session.execShell("kwbox vsock connect 8123 </dev/null || true"), 15_000, "vsock knock");
+  stopKnock();
+  console.log("onKnock fired:", knocked);
+  if (!knocked) throw new Error("onKnock did not fire for guest vsock port 8123");
 
   const server = await session.spawnShellPipes(
     "while true; do printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\n\\r\\nhello' | nc -l -p 8123; done",

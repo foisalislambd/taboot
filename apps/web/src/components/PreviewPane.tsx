@@ -88,17 +88,47 @@ export default function PreviewPane({ session, files, filesVersion, template, la
     }
   }, []);
 
+  const knockWaiters = useRef<Array<() => void>>([]);
+  const servingRef = useRef(false);
+
+  useEffect(() => {
+    if (!server) return;
+    try {
+      return session.onKnock(server.port, () => {
+        // A knock after the iframe is already serving must not reopen it:
+        // that would abort Next's compile and look like a reload loop.
+        if (servingRef.current) return;
+        const waiters = knockWaiters.current;
+        knockWaiters.current = [];
+        for (const wake of waiters) wake();
+      });
+    } catch {
+      return undefined;
+    }
+  }, [session, server]);
+
   const waitForServer = useCallback(async () => {
     if (!server) return;
     const gen = ++startGenRef.current;
+    servingRef.current = false;
     setStatus("starting");
     setMessage(`Waiting for the terminal task on guest port ${server.port}…`);
     let lastError: unknown = null;
+    const waitForPollOrKnock = () =>
+      new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 500);
+        knockWaiters.current.push(() => {
+          window.clearTimeout(timer);
+          resolve();
+        });
+      });
     // A full HTTP GET waits out Next's first compile and holds that request,
     // so the preview iframe never opens. Connecting is enough: the iframe
-    // loads the page itself, and the compile shows up there.
+    // loads the page itself, and the compile shows up there. onKnock wakes
+    // this loop if the guest knocks on the preview port; polling remains
+    // the fallback when the image does not send that knock.
     for (let attempt = 0; attempt < 480; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await waitForPollOrKnock();
       if (gen !== startGenRef.current) return;
       try {
         const socket = await session.connectGuest(server.port);
@@ -118,6 +148,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
         setBlob(null);
         frameLoaded.current = false;
         proxyRetries.current = 0;
+        servingRef.current = true;
         setFrameSrc(guestPreviewUrl(server.port, server.paths ?? "strip"));
         setStatus("serving");
         setMessage(
@@ -140,6 +171,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
 
   const stopServer = useCallback(() => {
     startGenRef.current++;
+    servingRef.current = false;
     activatePreview(null);
     setStatus("idle");
     setMessage("Server stopped.");
@@ -149,6 +181,7 @@ export default function PreviewPane({ session, files, filesVersion, template, la
   useEffect(
     () => () => {
       startGenRef.current++;
+      servingRef.current = false;
       activatePreview(null);
       if (blobRef.current) URL.revokeObjectURL(blobRef.current);
     },

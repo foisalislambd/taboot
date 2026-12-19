@@ -10,7 +10,7 @@ npm run fetch-distro   # downloads the Alpine guest image into apps/web/public/d
 npm run dev            # http://localhost:5173
 ```
 
-You need Node 24+ and a browser with WebAssembly JSPI
+You need Node 24.20+ and a browser with WebAssembly JSPI
 support (Chrome/Edge 137+, Firefox 153+, Safari 27+).
 
 ## Ground rules

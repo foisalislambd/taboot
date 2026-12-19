@@ -423,9 +423,10 @@ manual; every release after that is fully automated. Full story:
   guest in Node (`npm run smoke`).
 - Guest CPUs are **emulated** (aarch64): interactive programs and dev
   servers feel fine; heavy compiles are slower than native.
-- **Guest-server preview** shows the fetched page through a blob URL —
-  sub-resources are not proxied yet (static preview is exact). A
-  service-worker preview proxy is on the roadmap.
+- **Guest-server preview** is a real page on this origin: a service
+  worker proxies `/__guest__/<port>/` to the guest, including
+  sub-resources and HMR. Static preview inlines CSS/JS when there is
+  no server.
 - **Guest internet needs a Wisp server you deploy**; offline work
   needs none.
 - The base Alpine image is minimal: extra languages/tools are one
@@ -462,12 +463,12 @@ npm run test:bin       # pack all packages, install into a clean prefix, run eve
 ## Roadmap
 
 [docs/ROADMAP.md](docs/ROADMAP.md) — shipped state and what's next
-(service-worker preview proxy, git-in-guest, share links, more
-first-run language helpers), with the known limits stated plainly.
+(git-in-guest, share links, more first-run language helpers), with
+the known limits stated plainly.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: Node 24+,
+See [CONTRIBUTING.md](CONTRIBUTING.md). The short version: Node 24.20+,
 licence hygiene (never copy kernel/unkernel code — the SDK is an
 external dependency), no fake features, TypeScript strict, tests for
 pure logic, `npm run typecheck && npm test && npm run build` before

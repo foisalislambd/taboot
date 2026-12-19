@@ -143,6 +143,13 @@ test("--distro serves the image the bundle no longer ships", async (t) => {
   });
   assert.equal(ranged.status, 206);
   assert.equal((await ranged.arrayBuffer()).byteLength, 100);
+  // unkernel cacheTurns fetches aligned blocks as ?kwb=<n>. The CLI
+  // keys on the path, so the query must still serve the image.
+  const turned = await fetch("http://127.0.0.1:18174/distros/alpine.erofs?kwb=1", {
+    headers: { range: "bytes=0-99" },
+  });
+  assert.equal(turned.status, 206);
+  assert.equal((await turned.arrayBuffer()).byteLength, 100);
 });
 
 test("a missing image is downloaded once into the cache, then reused", async (t) => {

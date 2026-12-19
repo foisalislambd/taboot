@@ -58,8 +58,10 @@ runs end-to-end in Node against the real guest.
 ## What's inside
 
 - `TabootSession` — boot/exec/spawn (pty + pipes), streaming runs,
-  `fetchGuest` preview requests, snapshots, persistent OPFS/IndexedDB
-  data disk, Wisp networking with a host allowlist (`policyBackend`).
+  `fetchGuest` preview requests, `onKnock` port-open notifications,
+  snapshots, persistent OPFS/IndexedDB data disk, optional `zram` /
+  `zswap`, HTTP distro options (`ignoreValidator`, `cacheTurns`,
+  `distroSha256`), Wisp networking with a host allowlist (`policyBackend`).
 - `ProjectFiles` — the `MemoryFs`-backed project mounted at `/work`.
 - Pure helpers: `detectLanguage`, `runPlanFor` (python/node/shell/lua/awk/C/Go/
   Rust/Ruby/PHP), `TEMPLATES` (Python, JavaScript, Lua, Shell, Awk, Static Web),
