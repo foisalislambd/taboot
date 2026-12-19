@@ -1,16 +1,19 @@
 import { createKernel, decodeSnapshot, encodeSnapshot } from "unkernel";
 import type {
   BootProgress,
+  DistroSource,
   ExecResult,
+  FetchInit,
   FsSource,
   GuestSocket,
   KernelHandle,
   KernelSnapshot,
+  MountOptions,
   NetSpec,
   Pty,
   Subprocess,
 } from "unkernel";
-export type { ExecResult, GuestSocket, Pty, Subprocess } from "unkernel";
+export type { ExecResult, FetchInit, GuestSocket, MountOptions, Pty, Subprocess } from "unkernel";
 import { ProjectFiles, normalizeProjectPath } from "./files.js";
 import { planForShebang, runPlanFor, type RunPlan } from "./language.js";
 import { buildWispBackend, DEFAULT_ALLOWLIST } from "./network.js";
@@ -73,6 +76,46 @@ export interface BootOptions {
    * snapshot's.
    */
   restore?: Uint8Array;
+  /**
+   * Swap on zram (`/dev/zram0`). `true` uses half of guest memory; a
+   * number is that many MiB. Cannot be combined with {@link BootOptions.zswap}.
+   * Ignored when restoring a snapshot.
+   */
+  zram?: boolean | number;
+  /**
+   * Swap on a data-disk file behind zswap. `true` uses a file the size of
+   * guest memory; a number is that many MiB. Needs a persistent data disk.
+   * Cannot be combined with {@link BootOptions.zram}. Ignored when restoring.
+   */
+  zswap?: boolean | number;
+  /**
+   * Fetch options for the kernel wasm URL. The SDK currently honours only
+   * `cache` (see unkernel `CreateKernelOptions.kernelFetch`).
+   */
+  kernelFetch?: FetchInit;
+  /**
+   * HTTP distro reads: check size only, not ETag / Last-Modified. Use this
+   * on hosts whose edge nodes disagree on validators (GitHub Pages).
+   */
+  ignoreValidator?: boolean;
+  /**
+   * HTTP distro reads: take turns on the browser HTTP cache and fetch
+   * aligned blocks as `?kwb=<n>`. Default: the SDK's (on in browsers).
+   * Set `false` if a host mishandles the query string.
+   */
+  cacheTurns?: boolean;
+  /**
+   * SHA-256 (hex) of the distro image. A snapshot records this stamp
+   * instead of the URL, size and ETag, so restore matches the same image
+   * even when the URL or validators change.
+   */
+  distroSha256?: string;
+  /**
+   * Inode numbering for the `/work` mount. `"path"` keeps numbers stable
+   * across remounts of the same paths (needed to restore a snapshot onto
+   * another copy of the tree). Default: the SDK's `"backend"`.
+   */
+  inodes?: MountOptions["inodes"];
   onProgress?: (progress: BootProgress) => void;
   log?: (message: string) => void;
 }
@@ -115,11 +158,20 @@ export class TabootSession {
     let restore: KernelSnapshot | undefined;
     if (options.restore) restore = decodeSnapshot(options.restore);
 
+    if (options.zram && options.zswap) {
+      throw new Error("zram and zswap cannot be enabled together");
+    }
+
     const base = {
-      distro: options.distro,
+      distro: resolveDistroSource(options),
       memoryMiB: options.memoryMiB,
       cpus: options.cpus,
-      mounts: { [WORK_DIR]: files.fs },
+      zram: options.zram,
+      zswap: options.zswap,
+      kernelFetch: options.kernelFetch,
+      mounts: {
+        [WORK_DIR]: options.inodes ? { fs: files.fs, inodes: options.inodes } : files.fs,
+      },
       onProgress: options.onProgress,
       log: options.log,
       restore,
@@ -328,17 +380,39 @@ export class TabootSession {
   }
 
   /**
+   * Call `callback` when a guest program knocks on host vsock `port`
+   * (unkernel `vsock.onKnock`): the connection is refused, and the
+   * callback runs so a waiter can retry at once. kwtty uses this when a
+   * guest server starts listening, if the guest image sends that knock.
+   * Returns the unsubscribe function.
+   */
+  onKnock(port: number, callback: () => void): () => void {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Guest port must be an integer 1-65535, got ${String(port)}`);
+    }
+    const vsock = this.vm.vsock;
+    if (!vsock?.onKnock) {
+      throw new Error("Guest port notifications are not available on this kernel");
+    }
+    return vsock.onKnock(port, callback);
+  }
+
+  /**
    * Mount a host file tree at a `/tmp/taboot-*` path. Used for runtime
    * packs that were extracted in the browser instead of by guest tar.
    */
-  async mountTree(guestPath: string, fs: FsSource): Promise<void> {
+  async mountTree(guestPath: string, fs: FsSource, opts?: Pick<MountOptions, "inodes">): Promise<void> {
     if (!/^\/tmp\/[a-z0-9][a-z0-9/_-]*$/.test(guestPath)) {
       throw new Error(`Refusing mount path ${guestPath}`);
     }
     const existing = this.vm.mounts.get(guestPath);
     if (existing?.mounted) await existing.unmount({ timeout: 60_000 });
     await this.execShell(`mkdir -p ${guestPath}`);
-    await this.vm.mount(guestPath, fs, { timeout: 120_000, requestTimeout: 180_000 });
+    await this.vm.mount(guestPath, fs, {
+      timeout: 120_000,
+      requestTimeout: 180_000,
+      inodes: opts?.inodes,
+    });
   }
 
   /**
@@ -396,6 +470,41 @@ export function guestFetchUrl(port: number, path = "/"): string {
     throw new Error("Guest fetch must stay on the guest loopback");
   }
   return url.href;
+}
+
+/**
+ * Distro argument for `createKernel`. A plain path/URL is enough unless
+ * the caller asked for HTTP-disk options or a sha256 snapshot stamp, in
+ * which case the SDK needs a disk spec.
+ */
+export function resolveDistroSource(
+  options: Pick<BootOptions, "distro" | "distroSha256" | "ignoreValidator" | "cacheTurns">,
+): DistroSource {
+  const sha256 = options.distroSha256;
+  if (sha256 !== undefined && !/^[0-9a-fA-F]{64}$/.test(sha256)) {
+    throw new Error("distroSha256 must be a 64-character hex SHA-256");
+  }
+  const wantsHttp =
+    options.ignoreValidator !== undefined || options.cacheTurns !== undefined || sha256 !== undefined;
+  if (!wantsHttp) return options.distro;
+  if (isHttpDistro(options.distro)) {
+    return {
+      kind: "http",
+      url: options.distro,
+      sha256,
+      ignoreValidator: options.ignoreValidator,
+      cacheTurns: options.cacheTurns,
+    };
+  }
+  return { kind: "file", path: options.distro, sha256 };
+}
+
+function isHttpDistro(distro: string): boolean {
+  if (/^(https?:|blob:|data:)/i.test(distro)) return true;
+  // Same-origin site paths (`/distros/alpine.erofs`, `/taboot/distros/...`).
+  // Node `fetchDistro()` paths are absolute filesystem paths and must stay
+  // file disks, even when they start with `/`.
+  return distro.startsWith("/") && /\/distros\/[^/?#]+\.erofs(?:$|[?#])/.test(distro);
 }
 
 export function networkNeedsPolicy(network: Extract<NetworkConfig, { mode: "wisp" }>): boolean {

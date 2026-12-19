@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   DISTRO_ALPINE_CDN_VERSION,
+  DISTRO_SHA256,
   browserDistroBlocked,
   distroCandidates,
   distroProbePlan,
@@ -19,6 +20,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 test("Alpine CDN pin matches the published distro package", async () => {
   const pkg = JSON.parse(await readFile(path.join(root, "packages/distro-alpine/package.json"), "utf8"));
   assert.equal(DISTRO_ALPINE_CDN_VERSION, pkg.version);
+});
+
+test("distro sha256 stamps match unkernel 0.3.0-261211-8c60aa6", () => {
+  assert.equal(DISTRO_SHA256.alpine, "562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc");
+  assert.equal(DISTRO_SHA256.debian, "15c80aff5089bf6cbcd82964bcecafa1bea5086aa526170bcbd4974b947cdf78");
 });
 
 test("same-origin path follows the Pages base", () => {
@@ -60,7 +66,7 @@ test("release-asset hosts are blocked and relative paths are not", () => {
     true,
   );
   assert.equal(browserDistroBlocked("https://www.github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs"), true);
-  assert.equal(browserDistroBlocked("https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.1.2/alpine.erofs"), false);
+  assert.equal(browserDistroBlocked("https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.2.0/alpine.erofs"), false);
   assert.equal(browserDistroBlocked("/taboot/distros/alpine.erofs"), false);
 });
 

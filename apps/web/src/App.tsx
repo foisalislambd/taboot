@@ -42,6 +42,7 @@ import { filesFromDrop } from "./lib/dropFiles";
 import { explainKernelDistroError } from "./lib/distroSource";
 import { importGithub } from "./lib/githubImport";
 import { ingestFileList, ingestZip } from "./lib/ingest";
+import { DISTRO_SHA256 } from "./lib/distroSource";
 import { resolveDistroUrl } from "./lib/loadDistro";
 import { bindPreviewSession, guestPreviewBase } from "./lib/previewProxy";
 import { describeProblem, drainGlobalProblems } from "./lib/problems";
@@ -268,9 +269,16 @@ export default function App() {
         imageUrl = await resolveDistroUrl(nextSettings.distro);
         const booted = await TabootSession.boot({
           distro: imageUrl,
+          distroSha256: imageUrl.startsWith("blob:") ? undefined : DISTRO_SHA256[nextSettings.distro],
           memoryMiB: nextSettings.memoryMiB > 0 ? nextSettings.memoryMiB : undefined,
           cpus: guestCpus(nextSettings.memoryMiB),
           persistentDisk: nextSettings.persistentDisk,
+          // Compressed RAM swap: Next and Vite compile more than a small
+          // guest comfortably holds. Half of memoryMiB, the SDK default.
+          zram: true,
+          // GitHub Pages edge nodes can disagree on ETag; size is enough
+          // because the image URL is content we fetched and verified.
+          ignoreValidator: true,
           network:
             nextSettings.networkOn && wispUrl
               ? { mode: "wisp", servers: wispUrl }

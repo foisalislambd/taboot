@@ -51,7 +51,8 @@ The typed wrapper every Taboot surface uses:
   programs; `runFileStreaming` maps a file to its language's run plan
   and streams output.
 - `fetchGuest(port, path)` — HTTP to the guest's loopback: the preview
-  pane's data path.
+  pane's data path. `onKnock(port)` fires when the guest starts
+  listening, so the preview does not have to wait out a poll interval.
 - `takeSnapshot()` — serializes the machine (memory + state) to bytes.
 - `ProjectFiles` — a `MemoryFs` the editor, the AI tools and the guest
   all share. Guest writes are pushed to the host via change events.

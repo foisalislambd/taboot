@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bootShape, guestFetchUrl, networkNeedsPolicy } from "../src/session.js";
+import { TabootSession, bootShape, guestFetchUrl, networkNeedsPolicy } from "../src/session.js";
 
 // The disk-backend rule is the round-1 critical fix: an allowlisted
 // (policy) boot is forced inline, and an inline boot must get the
@@ -49,4 +49,11 @@ describe("bootShape: effective worker flag and disk backend", () => {
     expect(networkNeedsPolicy({ mode: "wisp", servers: "wss://x/", allowlist: ["a"] })).toBe(true);
     expect(networkNeedsPolicy({ mode: "wisp", servers: "wss://x/", allowlist: [] })).toBe(false);
   });
+
+  it("boot rejects zram together with zswap before starting a kernel", async () => {
+    await expect(
+      TabootSession.boot({ distro: "/unused", zram: true, zswap: true, persistentDisk: false }),
+    ).rejects.toThrow(/zram and zswap/);
+  });
 });
+

@@ -76,6 +76,14 @@ test("Pages layout boots Alpine from the same-origin image", async ({ page }, te
   expect(ranged.range).toMatch(/^bytes 0-15\/\d+$/);
   expect(new URL(ranged.url).pathname).toBe("/taboot/distros/alpine.erofs");
 
+  const turned = await page.evaluate(async () => {
+    const response = await fetch("distros/alpine.erofs?kwb=1", { headers: { Range: "bytes=0-15" } });
+    const body = await response.arrayBuffer();
+    return { status: response.status, len: body.byteLength };
+  });
+  expect(turned.status, "Pages layout must serve cacheTurns ?kwb= URLs").toBe(206);
+  expect(turned.len).toBe(16);
+
   await expect(page.getByRole("heading", { name: "Start something" })).toBeVisible();
   await shot(page, `${testInfo.project.name}-01-booting.png`);
   const pythonCard = page.getByRole("button", { name: /MicroPython/ });

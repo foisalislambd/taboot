@@ -1,12 +1,12 @@
 {
   "name": "taboot",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Taboot — a whole Linux, booted in a browser tab. Code editor, terminal and live preview, powered by a real Linux kernel compiled to WebAssembly (unkernel). Bring your own AI: agent tools in @taboot/kernel and an MCP server in @taboot/mcp.",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.20"
   },
   "workspaces": [
     "apps/*",
@@ -26,6 +26,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "unkernel": "0.3.0-261207-8a09fc1"
+    "unkernel": "0.3.0-261211-8c60aa6"
   }
 }

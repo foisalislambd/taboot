@@ -46,9 +46,19 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
     );
   });
 
+  const distroTurns: { url: string; status: number }[] = [];
+  page.on("response", (response) => {
+    if (response.url().includes(".erofs")) distroTurns.push({ url: response.url(), status: response.status() });
+  });
+
   const root = await page.request.get("/");
   expect(root.headers()["cross-origin-opener-policy"]).toBe("same-origin");
   expect(root.headers()["cross-origin-embedder-policy"]).toBe("require-corp");
+
+  const turned = await page.request.get("/distros/alpine.erofs?kwb=1", {
+    headers: { Range: "bytes=0-0" },
+  });
+  expect(turned.status(), "CLI must serve cacheTurns ?kwb= URLs as the distro image").toBe(206);
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Start something" })).toBeVisible();
@@ -120,6 +130,9 @@ test("guest boots, the shell runs, and project edits survive a reload", async ({
   await explorerFile(page, "notes.txt").click();
   await expect(page.locator(".view-lines")).toContainText("saved across reload");
   await shot(page, "05-reloaded.png");
+
+  const failedTurns = distroTurns.filter((hit) => hit.url.includes("kwb=") && hit.status >= 400);
+  expect(failedTurns, `cacheTurns distro reads failed:\n${JSON.stringify(failedTurns)}`).toEqual([]);
 
   expect(pageErrors, `page errors:\n${pageErrors.join("\n")}`).toEqual([]);
   const unexpected = consoleErrors.filter(
