@@ -11,7 +11,8 @@
  *
  *   1. a web dist carrying an image has it stripped from the bundle;
  *   2. a web dist without an image bundles fine;
- *   3. a missing web build (no index.html) fails loudly.
+ *   3. a missing web build (no index.html) fails loudly;
+ *   4. a web dist carrying runtimes has them stripped from the bundle.
  *
  * Run: node --test scripts/bundle-web-app.test.mjs
  */
@@ -27,7 +28,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const script = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "bundle-web-app.mjs");
 
-async function fixture(t, { image = false, index = true } = {}) {
+async function fixture(t, { image = false, runtimes = false, index = true } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "taboot-bundle-test-"));
   t.after(() => run("rm", ["-rf", dir]));
   const from = path.join(dir, "dist");
@@ -38,6 +39,11 @@ async function fixture(t, { image = false, index = true } = {}) {
     await mkdir(path.join(from, "distros"), { recursive: true });
     await writeFile(path.join(from, "distros", "alpine.erofs"), Buffer.alloc(1_500_000, 7));
     await writeFile(path.join(from, "distros", ".gitkeep"), "");
+  }
+  if (runtimes) {
+    await mkdir(path.join(from, "runtimes"), { recursive: true });
+    await writeFile(path.join(from, "runtimes", "node"), Buffer.alloc(2_000, 9));
+    await writeFile(path.join(from, "runtimes", "next.tar.gz"), Buffer.alloc(2_000, 8));
   }
   return { from, to: path.join(dir, "app") };
 }
@@ -63,4 +69,11 @@ test("a missing web build fails loudly and leaves no bundle", async (t) => {
   const f = await fixture(t, { index: false });
   await assert.rejects(bundle(f));
   await assert.rejects(stat(f.to));
+});
+
+test("a web dist carrying runtimes has them stripped from the bundle", async (t) => {
+  const f = await fixture(t, { runtimes: true });
+  await bundle(f);
+  await stat(path.join(f.to, "index.html"));
+  await assert.rejects(stat(path.join(f.to, "runtimes")));
 });

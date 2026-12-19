@@ -130,6 +130,16 @@ jobs:
           npm pack ./packages/distro-alpine --pack-destination release-assets
           npm pack ./packages/mcp --pack-destination release-assets
           ls -la release-assets
+          # 0.2.0's CLI tarball was 245 MB because it bundled guest
+          # runtimes; npm refused it with 413. Fail the release before
+          # publish if that regression ever returns.
+          cli_tarball=$(ls release-assets/taboot-cli-*.tgz)
+          cli_bytes=$(stat -c %s "$cli_tarball")
+          echo "CLI tarball ${cli_bytes} bytes"
+          if [ "$cli_bytes" -gt 52428800 ]; then
+            echo "CLI tarball is over 50 MB; guest runtimes must stay out of the npm package." >&2
+            exit 1
+          fi
 
       # npm CLI 11.5.1 is the minimum that can exchange the OIDC token.
       # Node 24's bundled npm is newer today; fail closed if a runner
@@ -164,11 +174,24 @@ jobs:
           publish_npm() {
             DIR="$1"
             NAME=$(node -p "require('./$DIR/package.json').name")
-            if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            published=$(npm view "$NAME@$VERSION" version --registry https://registry.npmjs.org 2>/dev/null || true)
+            if [ "$published" = "$VERSION" ]; then
               echo "$NAME@$VERSION is already on npm; skipping."
-            else
-              (cd "$DIR" && npm publish --provenance --access public)
+              return 0
             fi
+            if (cd "$DIR" && npm publish --provenance --access public); then
+              return 0
+            fi
+            # A concurrent publish, or a re-run after a partial failure,
+            # can race the view above. If the version is now on the
+            # registry, skip instead of failing the rest of the release.
+            published=$(npm view "$NAME@$VERSION" version --registry https://registry.npmjs.org 2>/dev/null || true)
+            if [ "$published" = "$VERSION" ]; then
+              echo "$NAME@$VERSION is already on npm; skipping."
+              return 0
+            fi
+            echo "npm publish failed for $NAME@$VERSION" >&2
+            return 1
           }
           publish_npm packages/kernel
           publish_npm services/wisp

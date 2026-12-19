@@ -6,6 +6,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { DistroStore, defaultCacheDir } from "./distro.js";
+import { RuntimeStore, defaultRuntimeCacheDir } from "./runtime.js";
 import {
   ISOLATION_HEADERS,
   cacheControlFor,
@@ -33,11 +34,15 @@ import {
  * (the `app/` directory, filled at build/publish time from
  * apps/web/dist). In the monorepo it falls back to apps/web/dist.
  *
- * The bundle ships NO guest image (it is ~4 MB of every install).
- * When the app asks for /distros/<name>.erofs and the served root has
- * no such file, the image comes from --distro / TABOOT_DISTRO_PATH
- * (offline), the download cache (~/.cache/taboot/distros), or a
- * one-time download — see src/distro.ts.
+ * The bundle ships NO guest image (it is ~4 MB of every install) and
+ * NO guest runtimes (Node, Next, Go and the framework packs were
+ * ~300 MB of the 0.2.0 tarball). When the app asks for
+ * /distros/<name>.erofs and the served root has no such file, the
+ * image comes from --distro / TABOOT_DISTRO_PATH (offline), the
+ * download cache (~/.cache/taboot/distros), or a one-time download —
+ * see src/distro.ts. A missing /runtimes/<file> is fetched once from
+ * the GitHub Pages site into ~/.cache/taboot/runtimes — see
+ * src/runtime.ts.
  */
 
 interface CliOptions {
@@ -74,7 +79,8 @@ function parseArgs(argv: string[]): CliOptions {
       console.log(
         "Usage: taboot [--port 4173] [--host 127.0.0.1] [--root <dir>] [--distro <alpine.erofs>]\n" +
           "  --distro <path>  serve this local guest image (offline); or set TABOOT_DISTRO_PATH.\n" +
-          "  Without it, the image is downloaded once into ~/.cache/taboot/distros and reused.",
+          "  Without it, the image is downloaded once into ~/.cache/taboot/distros and reused.\n" +
+          "  Guest runtimes download once into ~/.cache/taboot/runtimes when the bundle does not ship them.",
       );
       process.exit(0);
     } else if (arg.startsWith("-")) {
@@ -252,6 +258,11 @@ async function main(): Promise<void> {
     log: (message) => console.log(message),
   });
   await distros.validateExplicit();
+  const runtimes = new RuntimeStore({
+    cacheDir: defaultRuntimeCacheDir(),
+    baseUrl: process.env.TABOOT_RUNTIME_URL || undefined,
+    log: (message) => console.log(message),
+  });
 
   const server = createServer((req, res) => {
     void (async () => {
@@ -325,13 +336,35 @@ async function main(): Promise<void> {
             }
             return;
           }
+          // Guest runtimes: the published bundle ships none, so a
+          // /runtimes/<file> the root does not contain is fetched once
+          // from the Pages site (or TABOOT_RUNTIME_URL) and cached.
+          const runtimeMatch = /^\/runtimes\/([a-z0-9][a-z0-9._-]*)$/.exec(decodedPath);
+          if (runtimeMatch?.[1] && !runtimeMatch[1].includes("..")) {
+            try {
+              const file = await runtimes.resolve(runtimeMatch[1]);
+              await serveFile(res, req, file, await stat(file));
+            } catch (runtimeError) {
+              sendText(
+                res,
+                502,
+                `Taboot could not obtain the guest runtime ${runtimeMatch[1]}.\n${
+                  runtimeError instanceof Error ? runtimeError.message : String(runtimeError)
+                }`,
+              );
+            }
+            return;
+          }
           // SPA fallback only for navigation-like requests. All checks
           // run on the DECODED path: testing the raw (still-encoded)
           // path let /%61ssets/missing.js slip past the asset rule and
           // return index.html for a missing chunk. A missing path with
           // a file extension is never a navigation either.
           const accept = req.headers.accept ?? "";
-          const assetPath = decodedPath.startsWith("/assets/") || decodedPath.startsWith("/distros/");
+          const assetPath =
+            decodedPath.startsWith("/assets/") ||
+            decodedPath.startsWith("/distros/") ||
+            decodedPath.startsWith("/runtimes/");
           const lastSegment = decodedPath.slice(decodedPath.lastIndexOf("/") + 1);
           const looksLikeFile = lastSegment.includes(".");
           if (!assetPath && !looksLikeFile && accept.includes("text/html")) {
@@ -365,6 +398,7 @@ async function main(): Promise<void> {
         ? `Guest image: ${distros.explicitPath} (--distro)`
         : "Guest image: downloaded once into the cache on first use (or pass --distro <path> for offline use).",
     );
+    console.log("Guest runtimes: served from the app when present, otherwise downloaded once into the cache.");
   });
 }
 

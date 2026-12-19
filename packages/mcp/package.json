@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@taboot/kernel": "^0.2.0",
+    "@taboot/kernel": "^0.2.1",
     "unkernel": "0.3.0-261211-8c60aa6"
   },
   "description": "MCP stdio server that boots a Taboot Linux guest in Node and exposes the @taboot/kernel agent tools, so Claude Code / any MCP client can drive a full Linux sandbox.",
@@ -51,5 +51,5 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "type": "module",
-  "version": "0.2.0"
+  "version": "0.2.1"
 }

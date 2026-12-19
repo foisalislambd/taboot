@@ -66,7 +66,7 @@ test("release-asset hosts are blocked and relative paths are not", () => {
     true,
   );
   assert.equal(browserDistroBlocked("https://www.github.com/foisalislambd/taboot/releases/download/distros-v1/alpine.erofs"), true);
-  assert.equal(browserDistroBlocked("https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.2.0/alpine.erofs"), false);
+  assert.equal(browserDistroBlocked("https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.2.1/alpine.erofs"), false);
   assert.equal(browserDistroBlocked("/taboot/distros/alpine.erofs"), false);
 });
 

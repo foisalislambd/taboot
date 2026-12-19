@@ -5,7 +5,7 @@ published as an npm **asset package** so the web app can load it from an
 npm CDN:
 
 ```
-https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.2.0/alpine.erofs
+https://cdn.jsdelivr.net/npm/@taboot/distro-alpine@0.2.1/alpine.erofs
 ```
 
 The web app uses this URL only as a fallback, and only by buffering
